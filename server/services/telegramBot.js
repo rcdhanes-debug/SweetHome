@@ -6,18 +6,30 @@ const { TIMEZONE } = require('../config');
 let pollingOffset = 0;
 let isPolling = false;
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 async function replyTelegram(token, chatId, text) {
   try {
     const url = `https://api.telegram.org/bot${token}/sendMessage`;
-    await fetch(url, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         chat_id: chatId,
         text,
         parse_mode: 'HTML'
       })
     });
+    const data = await res.json();
+    if (!data.ok) {
+      console.error('[telegram-bot] Reply API error:', data.error_code, data.description);
+    }
   } catch (err) {
     console.error('[telegram-bot] Reply error:', err.message);
   }
@@ -37,18 +49,19 @@ async function handleCommand(msg, token) {
     const summary = await fundingService.getCurrentSummary();
     const bankDoc = await BankBalance.findOne().sort({ updatedAt: -1 });
 
-    const bankAmount = bankDoc ? bankDoc.balance : summary.balance;
-    const bankDetails = bankDoc?.accountLast4 ? ` <i>(${bankDoc.bankName || 'IDFC FIRST Bank'} • XX${bankDoc.accountLast4})</i>` : '';
+    const hasRealBank = bankDoc && (bankDoc.balance > 0 || (bankDoc.lastSyncStatus && bankDoc.lastSyncStatus !== 'IDLE'));
+    const bankAmount = hasRealBank ? bankDoc.balance : summary.balance;
+    const bankDetails = bankDoc?.accountLast4 ? ` <i>(${escapeHtml(bankDoc.bankName || 'IDFC FIRST Bank')} • XX${escapeHtml(bankDoc.accountLast4)})</i>` : '';
 
     const totalMembers = summary.payments.length || 0;
     const pendingText = summary.partialCount > 0
       ? `⏳ <i>${summary.pendingCount} unpaid, ${summary.partialCount} partial payment(s)</i>`
       : (summary.pendingCount > 0 ? `⏳ <i>${summary.pendingCount} housemate(s) pending payment</i>` : `🎉 <i>All ${totalMembers} housemates paid!</i>`);
 
-    const reply = `💰 <b>Sweet Home Household Balance</b> (${summary.monthLabel})\n\n` +
-      `💵 <b>Total Collected</b>: ₹${summary.totalCollected.toLocaleString('en-IN')} (${summary.paidCount}/${totalMembers} Fully Paid)\n` +
-      `💸 <b>Total Spent</b>: ₹${summary.totalSpent.toLocaleString('en-IN')}\n\n` +
-      `🏦 <b>Bank Remaining Balance</b>: <b>₹${Number(bankAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${bankDetails}\n\n` +
+    const reply = `💰 <b>Sweet Home Household Balance</b> (${escapeHtml(summary.monthLabel)})\n\n` +
+      `💵 <b>Total Collected</b>: ₹${Number(summary.totalCollected || 0).toLocaleString('en-IN')} (${summary.paidCount}/${totalMembers} Fully Paid)\n` +
+      `💸 <b>Total Spent</b>: ₹${Number(summary.totalSpent || 0).toLocaleString('en-IN')}\n\n` +
+      `🏦 <b>Bank Remaining Balance</b>: <b>₹${Number(bankAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${bankDetails}\n\n` +
       pendingText;
     return replyTelegram(token, chatId, reply);
   }
@@ -59,13 +72,13 @@ async function handleCommand(msg, token) {
     const dateStr = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: tz }).format(todayDate);
 
     const dayData = await choreService.getDay(weekday);
-    const morningCooking = dayData?.morningCooking?.map((u) => u.name).join(' & ') || 'None';
-    const nightCooking = dayData?.nightCooking?.length ? dayData.nightCooking.map((u) => u.name).join(' & ') : '';
-    const cleaning = dayData?.cleaning?.map((u) => u.name).join(', ') || 'None';
+    const morningCooking = dayData?.morningCooking?.map((u) => escapeHtml(u.name)).join(' &amp; ') || 'None';
+    const nightCooking = dayData?.nightCooking?.length ? dayData.nightCooking.map((u) => escapeHtml(u.name)).join(' &amp; ') : '';
+    const cleaning = dayData?.cleaning?.map((u) => escapeHtml(u.name)).join(', ') || 'None';
 
-    let cookingText = `🍳 <b>Morning Cooking</b>: <b>${morningCooking}</b>${dayData?.morningFood ? ` <i>(${dayData.morningFood})</i>` : ''}\n`;
+    let cookingText = `🍳 <b>Morning Cooking</b>: <b>${morningCooking}</b>${dayData?.morningFood ? ` <i>(${escapeHtml(dayData.morningFood)})</i>` : ''}\n`;
     if (nightCooking) {
-      cookingText += `🌙 <b>Night Cooking</b>: <b>${nightCooking}</b>${dayData?.nightFood ? ` <i>(${dayData.nightFood})</i>` : ''}\n`;
+      cookingText += `🌙 <b>Night Cooking</b>: <b>${nightCooking}</b>${dayData?.nightFood ? ` <i>(${escapeHtml(dayData.nightFood)})</i>` : ''}\n`;
     }
 
     const reply = `☀️ <b>Today's Duty Schedule</b>\n` +
@@ -82,20 +95,20 @@ async function handleCommand(msg, token) {
     const dateStr = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: tz }).format(tomorrowDate);
 
     const dayData = await choreService.getDay(weekday);
-    const morningCooking = dayData?.morningCooking?.map((u) => u.name).join(' & ') || 'None';
-    const nightCooking = dayData?.nightCooking?.length ? dayData.nightCooking.map((u) => u.name).join(' & ') : '';
-    const cleaning = dayData?.cleaning?.map((u) => u.name).join(', ') || 'None';
+    const morningCooking = dayData?.morningCooking?.map((u) => escapeHtml(u.name)).join(' &amp; ') || 'None';
+    const nightCooking = dayData?.nightCooking?.length ? dayData.nightCooking.map((u) => escapeHtml(u.name)).join(' &amp; ') : '';
+    const cleaning = dayData?.cleaning?.map((u) => escapeHtml(u.name)).join(', ') || 'None';
 
-    let cookingText = `🍳 <b>Morning Cooking</b>: <b>${morningCooking}</b>${dayData?.morningFood ? ` <i>(${dayData.morningFood})</i>` : ''}\n`;
+    let cookingText = `🍳 <b>Morning Cooking</b>: <b>${morningCooking}</b>${dayData?.morningFood ? ` <i>(${escapeHtml(dayData.morningFood)})</i>` : ''}\n`;
     if (nightCooking) {
-      cookingText += `🌙 <b>Night Cooking</b>: <b>${nightCooking}</b>${dayData?.nightFood ? ` <i>(${dayData.nightFood})</i>` : ''}\n`;
+      cookingText += `🌙 <b>Night Cooking</b>: <b>${nightCooking}</b>${dayData?.nightFood ? ` <i>(${escapeHtml(dayData.nightFood)})</i>` : ''}\n`;
     }
 
     const reply = `🌙 <b>Tomorrow's Duty Schedule</b>\n` +
       `📅 <b>${weekday}, ${dateStr}</b>\n\n` +
       cookingText +
       `🧹 <b>Daily Cleaning</b>: <b>${cleaning}</b>\n\n` +
-      `<i>Plan ingredients & prep tonight! Have a restful evening! ✨</i>`;
+      `<i>Plan ingredients &amp; prep tonight! Have a restful evening! ✨</i>`;
     return replyTelegram(token, chatId, reply);
   }
 
@@ -107,19 +120,20 @@ async function handleCommand(msg, token) {
     const pendingItems = unpaidPayments.map((p) => {
       const due = p.status === 'partial' ? (p.dueAmount || 0) : summary.contributionAmount;
       totalDue += due;
+      const name = escapeHtml(p.user?.name || 'Member');
       if (p.status === 'partial') {
-        return `• <b>${p.user?.name || 'Member'}</b>: ₹${p.amount.toLocaleString('en-IN')} paid (<b>₹${due.toLocaleString('en-IN')} remaining</b>)`;
+        return `• <b>${name}</b>: ₹${Number(p.amount || 0).toLocaleString('en-IN')} paid (<b>₹${Number(due || 0).toLocaleString('en-IN')} remaining</b>)`;
       }
-      return `• <b>${p.user?.name || 'Member'}</b>: Unpaid (<b>₹${due.toLocaleString('en-IN')} due</b>)`;
+      return `• <b>${name}</b>: Unpaid (<b>₹${Number(due || 0).toLocaleString('en-IN')} due</b>)`;
     }).join('\n');
 
     const reply = `⏳ <b>Pending Monthly Contributions</b>\n` +
-      `📅 <b>Month</b>: ${summary.monthLabel}\n\n` +
+      `📅 <b>Month</b>: ${escapeHtml(summary.monthLabel)}\n\n` +
       (unpaidPayments.length > 0
         ? `${pendingItems}\n\n` +
           `💰 <b>Total Pending Collection</b>: <b>₹${totalDue.toLocaleString('en-IN')}</b>\n` +
-          `🎯 <b>Target Each</b>: ₹${summary.contributionAmount.toLocaleString('en-IN')}`
-        : `🎉 <b>All ${summary.payments.length} housemates have paid for ${summary.monthLabel}! Super proud of everyone!</b> ✨`);
+          `🎯 <b>Target Each</b>: ₹${Number(summary.contributionAmount || 0).toLocaleString('en-IN')}`
+        : `🎉 <b>All ${summary.payments.length} housemates have paid for ${escapeHtml(summary.monthLabel)}! Super proud of everyone!</b> ✨`);
     return replyTelegram(token, chatId, reply);
   }
 
@@ -131,7 +145,7 @@ async function handleCommand(msg, token) {
     }
     const totalSum = openRedeems.reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
     const itemsList = openRedeems
-      .map((r) => `• <b>${r.createdBy?.name || 'Member'}</b>: ₹${Number(r.amount || 0).toLocaleString('en-IN')}${r.note ? ` <i>(${r.note})</i>` : ''}\n  UPI: <code>${r.upiId}</code>`)
+      .map((r) => `• <b>${escapeHtml(r.createdBy?.name || 'Member')}</b>: ₹${Number(r.amount || 0).toLocaleString('en-IN')}${r.note ? ` <i>(${escapeHtml(r.note)})</i>` : ''}\n  UPI: <code>${escapeHtml(r.upiId)}</code>`)
       .join('\n\n');
     const reply = `🤝 <b>Pending Reimbursements (${openRedeems.length})</b>\n\n` +
       `${itemsList}\n\n` +
@@ -143,11 +157,11 @@ async function handleCommand(msg, token) {
   if (command === '/help' || command === '/start') {
     const reply = `🏠 <b>Sweet Home Telegram Bot Guide</b>\n\n` +
       `💰 <b>Financial Commands</b>\n` +
-      `• /getbalance — Check live IDFC bank balance & collection status\n` +
-      `• /pending — View who is pending payment & total dues\n` +
+      `• /getbalance — Check live IDFC bank balance &amp; collection status\n` +
+      `• /pending — View who is pending payment &amp; total dues\n` +
       `• /redeem — View unpaid reimbursement requests\n\n` +
-      `🍳 <b>Duty & Chores Commands</b>\n` +
-      `• /today — View today's cooking & cleaning crew\n` +
+      `🍳 <b>Duty &amp; Chores Commands</b>\n` +
+      `• /today — View today's cooking &amp; cleaning crew\n` +
       `• /tomorrow — View tomorrow's duty schedule\n\n` +
       `ℹ️ /help — Show this command directory\n\n` +
       `<i>Sweet Home • Living Together Made Seamless ❤️</i>`;
@@ -182,7 +196,7 @@ async function startBotPolling() {
       }
 
       const url = `https://api.telegram.org/bot${token}/getUpdates?offset=${pollingOffset}&timeout=25`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(35000) });
       const data = await res.json();
 
       if (data.ok && Array.isArray(data.result)) {
@@ -196,8 +210,14 @@ async function startBotPolling() {
             });
           }
         }
+      } else {
+        console.error('[telegram-bot] getUpdates error:', data.error_code, data.description);
+        await new Promise((r) => setTimeout(r, data.error_code === 409 ? 15000 : 5000));
       }
-    } catch (_) {
+    } catch (err) {
+      if (err.name !== 'TimeoutError') {
+        console.error('[telegram-bot] Polling error:', err.message);
+      }
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
