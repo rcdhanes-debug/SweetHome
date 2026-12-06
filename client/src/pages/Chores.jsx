@@ -1,16 +1,42 @@
 import { useState } from 'react';
-import { ArrowLeftRight, RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, RotateCcw, Pencil, UtensilsCrossed } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import * as choreApi from '../services/chores';
-import ChoreDayCard from '../components/ChoreDayCard';
-import DutyBlock from '../components/DutyBlock';
 import SwapModal from '../components/SwapModal';
 import ScheduleEditor from '../components/ScheduleEditor';
 import ConfirmModal from '../components/ConfirmModal';
 import Skeleton from '../components/Skeleton';
 import { todayDayName } from '../utils/format';
+
+function MemberPills({ members, accent, food }) {
+  const list = members && members.length ? members : [];
+  if (!list.length) {
+    return <span className="sched-empty">—</span>;
+  }
+  return (
+    <div className="sched-cell-wrap">
+      <div className="sched-pills">
+        {list.map((m) => (
+          <span
+            key={m._id || m.name}
+            className="sched-pill"
+            style={{ '--pill-accent': accent }}
+          >
+            <span className="sched-pill__dot" />
+            {m.name || m}
+          </span>
+        ))}
+      </div>
+      {food && (
+        <span className="sched-food" style={{ '--pill-accent': accent }}>
+          <UtensilsCrossed size={10} /> {food}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export default function Chores() {
   const { chores, today, users, loading, reloadChores } = useApp();
@@ -70,74 +96,129 @@ export default function Chores() {
     }
   };
 
+  const todayName = todayDayName();
+
   return (
-    <div className="page">
-      <section
-        className="today-card"
-        style={{
-          background: 'var(--surface-1)',
-          border: '1px solid var(--border)',
-          borderRadius: '20px',
-          padding: '20px',
-          boxShadow: '0 10px 30px rgba(0, 0, 0, 0.15)',
-          marginBottom: '20px',
-          position: 'relative',
-          overflow: 'hidden'
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: '3px',
-            background: 'linear-gradient(90deg, #f59e0b, #0ea5e9, #a855f7, #10b981)'
-          }}
-        />
-        <div className="today-card__head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 800, letterSpacing: '0.5px' }}>
-            TODAY — {todayDayName().toUpperCase()}
-          </h3>
-          {isAdmin && <span className="badge badge--admin">Admin Mode</span>}
+    <div className="page" style={{ gap: '12px' }}>
+      {/* Compact Today + Admin Strip */}
+      <section className="sched-today-strip">
+        <div className="sched-today-strip__top">
+          <div className="sched-today-strip__title">
+            <span className="badge badge--today">TODAY</span>
+            <strong>{todayName.toUpperCase()}</strong>
+          </div>
+          {isAdmin && (
+            <div className="sched-today-strip__actions">
+              <button type="button" className="btn btn--primary btn--xs" onClick={() => setSwapOpen(true)} disabled={busy}>
+                <ArrowLeftRight size={13} /> Swap Duties
+              </button>
+              <button type="button" className="btn btn--ghost btn--xs" onClick={() => setConfirmRestore(true)} disabled={busy}>
+                <RotateCcw size={13} /> Restore Default
+              </button>
+            </div>
+          )}
         </div>
+
         {loading.chores || !today ? (
-          <Skeleton height={140} />
+          <Skeleton height={36} />
         ) : (
-          <div className="day-card__body" style={{ marginTop: '10px' }}>
-            <DutyBlock role="morningCooking" members={today.morningCooking} food={today.morningFood} />
+          <div className="sched-today-strip__duties">
+            <div className="sched-today-chip" style={{ '--chip-color': '#f59e0b' }}>
+              <span className="sched-today-chip__lbl">🍳 Morning</span>
+              <span className="sched-today-chip__val">
+                {(today.morningCooking || []).map((u) => u.name).join(' & ') || '—'}
+                {today.morningFood ? ` (${today.morningFood})` : ''}
+              </span>
+            </div>
             {today.nightCooking && today.nightCooking.length > 0 && (
-              <DutyBlock role="nightCooking" members={today.nightCooking} food={today.nightFood} />
+              <div className="sched-today-chip" style={{ '--chip-color': '#f97316' }}>
+                <span className="sched-today-chip__lbl">🌙 Night</span>
+                <span className="sched-today-chip__val">
+                  {today.nightCooking.map((u) => u.name).join(' & ')}
+                  {today.nightFood ? ` (${today.nightFood})` : ''}
+                </span>
+              </div>
             )}
-            <DutyBlock role="cleaning" members={today.cleaning} />
+            <div className="sched-today-chip" style={{ '--chip-color': '#0ea5e9' }}>
+              <span className="sched-today-chip__lbl">🧹 Cleaning</span>
+              <span className="sched-today-chip__val">
+                {(today.cleaning || []).map((u) => u.name).join(' & ') || '—'}
+              </span>
+            </div>
           </div>
         )}
       </section>
 
-      {isAdmin && (
-        <div className="admin-bar">
-          <button type="button" className="btn btn--primary" onClick={() => setSwapOpen(true)} disabled={busy}>
-            <ArrowLeftRight size={16} /> Swap Duties
-          </button>
-          <button type="button" className="btn btn--ghost" onClick={() => setConfirmRestore(true)} disabled={busy}>
-            <RotateCcw size={16} /> Restore Default
-          </button>
-        </div>
-      )}
-
-      <h2 className="section-title">Weekly Chores</h2>
-
+      {/* Single-Screen Weekly Matrix */}
       {loading.chores ? (
         <div className="stack">
-          <Skeleton height={150} />
-          <Skeleton height={150} />
+          <Skeleton height={280} />
         </div>
       ) : (
-        <div className="week-list" style={{ marginBottom: '24px' }}>
-          {chores.map((day) => (
-            <ChoreDayCard key={day._id} day={day} canEdit={isAdmin} onEdit={() => setEditingDay(day)} highlight />
-          ))}
-        </div>
+        <section className="sched-matrix card">
+          <div className={`sched-matrix__head ${isAdmin ? 'has-admin' : ''}`}>
+            <span>Day</span>
+            <span>🍳 Morning Cooking</span>
+            <span>🌙 Night Cooking</span>
+            <span>🧹 Daily Cleaning</span>
+            {isAdmin && <span style={{ textAlign: 'right' }}>Edit</span>}
+          </div>
+
+          <div className="sched-matrix__body">
+            {chores.map((day) => {
+              const isToday = day.day === todayName;
+              return (
+                <div key={day._id} className={`sched-row ${isToday ? 'sched-row--today' : ''} ${isAdmin ? 'has-admin' : ''}`}>
+                  <div className="sched-row__day">
+                    <span className="sched-row__day-full">{day.day}</span>
+                    <span className="sched-row__day-short">{day.day.slice(0, 3)}</span>
+                    {isToday && <span className="badge badge--today sched-today-dot">TODAY</span>}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn--xs sched-row__edit-mobile"
+                        onClick={() => setEditingDay(day)}
+                        aria-label={`Edit ${day.day}`}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="sched-row__col" data-label="🍳 Morning">
+                    <MemberPills members={day.morningCooking} accent="#f59e0b" food={day.morningFood} />
+                  </div>
+
+                  <div className="sched-row__col" data-label="🌙 Night">
+                    {day.nightCooking && day.nightCooking.length > 0 ? (
+                      <MemberPills members={day.nightCooking} accent="#f97316" food={day.nightFood} />
+                    ) : (
+                      <span className="sched-weekend-off">Weekend Off</span>
+                    )}
+                  </div>
+
+                  <div className="sched-row__col" data-label="🧹 Cleaning">
+                    <MemberPills members={day.cleaning} accent="#0ea5e9" />
+                  </div>
+
+                  {isAdmin && (
+                    <div className="sched-row__edit-desktop">
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn--xs"
+                        onClick={() => setEditingDay(day)}
+                        aria-label={`Edit ${day.day}`}
+                        title={`Edit ${day.day}`}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <SwapModal open={swapOpen} onClose={() => setSwapOpen(false)} chores={chores} onConfirm={doSwap} loading={busy} />

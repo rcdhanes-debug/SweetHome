@@ -55,6 +55,19 @@ async function setRedeemClosed(id, { closed, performedBy, closedByName }) {
   return Redeem.findById(redeem._id).populate('createdBy', 'name').populate('closedBy', 'name');
 }
 
+async function updateRedeem(id, { amount, upiId, note }) {
+  const redeem = await Redeem.findById(id);
+  if (!redeem) throw new AppError('Redeem request not found.', 404);
+  if (redeem.closed) throw new AppError('Cannot edit a closed redeem request. Reopen it first.', 409);
+
+  if (amount !== undefined) redeem.amount = validateAmount(amount);
+  if (upiId !== undefined) redeem.upiId = validateUpi(upiId);
+  if (note !== undefined) redeem.note = String(note || '').trim().slice(0, 300);
+
+  await redeem.save();
+  return Redeem.findById(redeem._id).populate('createdBy', 'name').populate('closedBy', 'name');
+}
+
 async function deleteRedeem(id) {
   const redeem = await Redeem.findById(id);
   if (!redeem) throw new AppError('Redeem request not found.', 404);
@@ -65,6 +78,7 @@ async function deleteRedeem(id) {
 module.exports = {
   listRedeems,
   createRedeem,
+  updateRedeem,
   setRedeemClosed,
   deleteRedeem
 };

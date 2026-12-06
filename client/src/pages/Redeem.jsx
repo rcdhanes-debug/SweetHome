@@ -16,7 +16,8 @@ import {
   Copy,
   Zap,
   Clock,
-  AlertCircle
+  AlertCircle,
+  Pencil
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -145,6 +146,12 @@ export default function Redeem() {
   const [productInput, setProductInput] = useState('');
   const [busy, setBusy] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [confirmClose, setConfirmClose] = useState(null);
+  const [confirmCloseAll, setConfirmCloseAll] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editUpi, setEditUpi] = useState('');
+  const [editNote, setEditNote] = useState('');
   const [copiedUpi, setCopiedUpi] = useState('');
   const [waitingMap, setWaitingMap] = useState(loadWaitingMap);
   const [now, setNow] = useState(Date.now());
@@ -396,6 +403,118 @@ export default function Redeem() {
     const target = confirmDelete;
     setConfirmDelete(null);
     await run({ busy: `del-${target._id}`, pin: { title: 'Delete Redeem Request', subtitle: `${target.createdBy?.name} • ${formatCurrency(target.amount)}`, adminOnly: true } }, (t) => redeemApi.deleteRedeem(t, target._id), '✓ Removed');
+  };
+
+  const openEditModal = (item) => {
+    setEditTarget(item);
+    setEditAmount(String(item.amount ?? ''));
+    setEditUpi(item.upiId || '');
+    setEditNote(item.note || '');
+  };
+
+  const submitEdit = async () => {
+    if (!editTarget) return;
+    const amount = Number(editAmount);
+    const upiId = editUpi.trim();
+    const note = editNote.trim();
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.show('Enter a valid amount', 'error');
+      return;
+    }
+    if (!UPI_PATTERN.test(upiId)) {
+      toast.show('Enter a valid UPI ID (e.g. name@okbank)', 'error');
+      return;
+    }
+
+    setBusy(`edit-${editTarget._id}`);
+    try {
+      await runWithAuth(
+        {
+          title: 'Edit Redeem Request',
+          subtitle: `${editTarget.createdBy?.name || 'Member'} • ${formatCurrency(amount)}`,
+          adminOnly: true
+        },
+        (token) => redeemApi.updateRedeem(token, editTarget._id, { amount, upiId, note })
+      );
+      toast.show('✓ Redeem request updated');
+      setEditTarget(null);
+      await reloadRedeems();
+    } catch (err) {
+      if (err.message !== 'Cancelled') toast.show(err.message || 'Failed to update request', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const confirmManualClose = async () => {
+    const target = confirmClose;
+    if (!target) return;
+    setConfirmClose(null);
+    setBusy(`close-${target._id}`);
+    try {
+      await runWithAuth(
+        {
+          title: 'Close Redeem Request',
+          subtitle: `${target.createdBy?.name || 'Member'} • ${formatCurrency(target.amount)}`,
+          adminOnly: true
+        },
+        () => redeemApi.closeRedeem(session?.user?.name || 'Admin', target._id)
+      );
+      setWaitingMap((prev) => {
+        if (!prev[target._id]) return prev;
+        const next = { ...prev };
+        delete next[target._id];
+        saveWaitingMap(next);
+        return next;
+      });
+      toast.show('✓ Redeem request marked closed & settled');
+      await reloadRedeems();
+      await reloadExpenses();
+    } catch (err) {
+      if (err.message !== 'Cancelled') toast.show(err.message || 'Failed to close request', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const confirmCloseGroup = async () => {
+    const target = confirmCloseAll;
+    if (!target || !target.items?.length) return;
+    setConfirmCloseAll(null);
+    setBusy(`close-group-${target.personName}`);
+    try {
+      await runWithAuth(
+        {
+          title: `Close All Redeems — ${target.personName}`,
+          subtitle: `${target.items.length} request(s) • ${formatCurrency(target.totalAmount)}`,
+          adminOnly: true
+        },
+        async () => {
+          for (const item of target.items) {
+            await redeemApi.closeRedeem(session?.user?.name || 'Admin', item._id);
+          }
+        }
+      );
+      setWaitingMap((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const item of target.items) {
+          if (next[item._id]) {
+            delete next[item._id];
+            changed = true;
+          }
+        }
+        if (changed) saveWaitingMap(next);
+        return changed ? next : prev;
+      });
+      toast.show(`✓ Closed all ${target.items.length} request(s) for ${target.personName}`);
+      await reloadRedeems();
+      await reloadExpenses();
+    } catch (err) {
+      if (err.message !== 'Cancelled') toast.show(err.message || 'Failed to close requests', 'error');
+    } finally {
+      setBusy('');
+    }
   };
 
   const open = (redeems || []).filter((r) => !r.closed);
@@ -657,6 +776,19 @@ export default function Redeem() {
                           {copiedUpi === group.upiId ? <CheckCircle2 size={12} style={{ color: '#fff' }} /> : <Copy size={12} />}
                           <span>{copiedUpi === group.upiId ? 'Copied!' : 'Copy UPI ID'}</span>
                         </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--xs"
+                            style={{ gap: '4px', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                            disabled={busy === `close-group-${group.personName}`}
+                            onClick={() => setConfirmCloseAll(group)}
+                            title={`Close all ${group.items.length} request(s) for ${group.personName}`}
+                          >
+                            <CheckCircle2 size={12} />
+                            <span>{group.items.length > 1 ? `Close All (${group.items.length})` : 'Close'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -706,14 +838,34 @@ export default function Redeem() {
                             </button>
                           )}
                           {isAdmin && (
-                            <button
-                              type="button"
-                              className="icon-btn icon-btn--xs"
-                              onClick={() => setConfirmDelete(item)}
-                              title="Delete item"
-                            >
-                              <Trash2 size={12} />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--xs"
+                                onClick={() => openEditModal(item)}
+                                title="Edit request"
+                              >
+                                <Pencil size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--xs"
+                                style={{ color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                                disabled={busy === `close-${item._id}`}
+                                onClick={() => setConfirmClose(item)}
+                                title="Mark closed & settled"
+                              >
+                                <CheckCircle2 size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--xs"
+                                onClick={() => setConfirmDelete(item)}
+                                title="Delete item"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -785,6 +937,36 @@ export default function Redeem() {
                       {copiedUpi === r.upiId ? <CheckCircle2 size={11} style={{ color: '#fff' }} /> : <Copy size={11} />}
                       <span>{copiedUpi === r.upiId ? 'Copied!' : 'Copy UPI'}</span>
                     </button>
+                    {isAdmin && (
+                      <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--xs"
+                          onClick={() => openEditModal(r)}
+                          title="Edit request"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--xs"
+                          style={{ color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                          disabled={busy === `close-${r._id}`}
+                          onClick={() => setConfirmClose(r)}
+                          title="Mark closed & settled"
+                        >
+                          <CheckCircle2 size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--xs"
+                          onClick={() => setConfirmDelete(r)}
+                          title="Delete request"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -898,6 +1080,19 @@ export default function Redeem() {
                             >
                               <RotateCcw size={12} /> Restore
                             </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--xs"
+                                style={{ gap: '4px', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                                disabled={busy === `close-group-${group.personName}`}
+                                onClick={() => setConfirmCloseAll(group)}
+                                title={`Close all ${group.items.length} request(s) for ${group.personName}`}
+                              >
+                                <CheckCircle2 size={12} />
+                                <span>{group.items.length > 1 ? `Close All (${group.items.length})` : 'Close'}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -945,6 +1140,28 @@ export default function Redeem() {
                                     <RotateCcw size={10} /> Restore
                                   </button>
                                 )}
+                                {isAdmin && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="icon-btn icon-btn--xs"
+                                      onClick={() => openEditModal(item)}
+                                      title="Edit request"
+                                    >
+                                      <Pencil size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="icon-btn icon-btn--xs"
+                                      style={{ color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                                      disabled={busy === `close-${item._id}`}
+                                      onClick={() => setConfirmClose(item)}
+                                      title="Mark closed & settled"
+                                    >
+                                      <CheckCircle2 size={12} />
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </div>
                           ))}
@@ -982,6 +1199,28 @@ export default function Redeem() {
                           >
                             <RotateCcw size={12} /> Restore
                           </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--xs"
+                                onClick={() => openEditModal(r)}
+                                title="Edit request"
+                              >
+                                <Pencil size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--xs"
+                                style={{ color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                                disabled={busy === `close-${r._id}`}
+                                onClick={() => setConfirmClose(r)}
+                                title="Mark closed & settled"
+                              >
+                                <CheckCircle2 size={12} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1212,6 +1451,78 @@ export default function Redeem() {
           </button>
         </div>
       </BottomSheet>
+
+      <BottomSheet open={Boolean(editTarget)} onClose={() => setEditTarget(null)} title="Edit Redeem Request" maxWidth={480}>
+        <p className="sheet-subtitle">
+          Update request details for <strong>{editTarget?.createdBy?.name || 'housemate'}</strong>.
+        </p>
+
+        <label className="field-label">UPI ID</label>
+        <input
+          className="text-input"
+          placeholder="e.g. name@okbank"
+          value={editUpi}
+          maxLength={120}
+          onChange={(e) => setEditUpi(e.target.value)}
+        />
+
+        <label className="field-label">Amount</label>
+        <div className="amount-input">
+          <span className="amount-input__prefix">₹</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="1"
+            step="1"
+            placeholder="0"
+            value={editAmount}
+            onChange={(e) => setEditAmount(e.target.value)}
+          />
+        </div>
+
+        <label className="field-label">Items / Note</label>
+        <input
+          className="text-input"
+          placeholder="Comma-separated items or note"
+          value={editNote}
+          maxLength={300}
+          onChange={(e) => setEditNote(e.target.value)}
+        />
+
+        <div className="sheet-actions">
+          <button type="button" className="btn btn--ghost" onClick={() => setEditTarget(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy === `edit-${editTarget?._id}`}
+            onClick={submitEdit}
+          >
+            {busy === `edit-${editTarget?._id}` ? 'Saving…' : 'Save Changes'}
+          </button>
+        </div>
+      </BottomSheet>
+
+      <ConfirmModal
+        open={Boolean(confirmClose)}
+        onClose={() => setConfirmClose(null)}
+        onConfirm={confirmManualClose}
+        loading={busy === `close-${confirmClose?._id}`}
+        title="Close Redeem Request"
+        message={`Mark the ${formatCurrency(confirmClose?.amount || 0)} request from ${confirmClose?.createdBy?.name || 'this housemate'} as closed & settled? This will also record the house expense.`}
+        confirmLabel="Close & Settle"
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmCloseAll)}
+        onClose={() => setConfirmCloseAll(null)}
+        onConfirm={confirmCloseGroup}
+        loading={busy === `close-group-${confirmCloseAll?.personName}`}
+        title={`Close All Redeems for ${confirmCloseAll?.personName || 'Member'}`}
+        message={`Mark all ${confirmCloseAll?.items?.length || 0} open request(s) totaling ${formatCurrency(confirmCloseAll?.totalAmount || 0)} for ${confirmCloseAll?.personName || 'this housemate'} as closed & settled?`}
+        confirmLabel="Close All & Settle"
+      />
 
       <ConfirmModal
         open={Boolean(confirmDelete)}

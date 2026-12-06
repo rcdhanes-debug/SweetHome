@@ -6,6 +6,7 @@ const ACTION_TITLES = {
   EXPENSE_CREATED: '💸 New Expense Added',
   EXPENSE_DELETED: '🗑️ Expense Removed',
   REDEEM_CREATED: '🤝 Redeem Request Raised',
+  REDEEM_UPDATED: '✏️ Redeem Request Edited',
   REDEEM_CLOSED: '✅ Redeem Request Settled',
   REDEEM_REOPENED: '🔄 Redeem Request Reopened',
   REDEEM_DELETED: '🗑️ Redeem Request Removed',

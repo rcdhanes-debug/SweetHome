@@ -72,6 +72,30 @@ const close = asyncHandler(async (req, res) => {
     }
   }
 
+  // If no BankTransaction was matched, create a MANUAL BankTransaction so it appears in the Expenses ledger
+  // NOTE: We do NOT touch BankBalance — the balance is authoritative only from real bank SMS.
+  if (!item.bankTransactionRef) {
+    try {
+      const BankBalance = require('../models/BankBalance');
+      const curBal = await BankBalance.findOne({ bankName: 'IDFC FIRST Bank' });
+      const txn = await BankTransaction.create({
+        bankName: 'IDFC FIRST Bank',
+        accountLast4: curBal?.accountLast4 || '4202',
+        type: 'DEBIT',
+        amount: item.amount,
+        recipient: item.createdBy?.name || 'Housemate',
+        description: item.note ? `Redeem: ${item.note}` : `Redeem payout — ${item.createdBy?.name || 'housemate'}`,
+        reference: 'REDEEM',
+        date: item.closedAt || new Date(),
+        source: 'MANUAL',
+        redeemRef: item._id
+      });
+      item.bankTransactionRef = txn._id;
+    } catch (tErr) {
+      console.error('Failed to create manual BankTransaction for redeem:', tErr);
+    }
+  }
+
   // If no expense exists yet (e.g. marked on website before bank SMS arrived), create single expense
   if (!expense) {
     const today = new Date().toISOString().slice(0, 10);
@@ -85,6 +109,9 @@ const close = asyncHandler(async (req, res) => {
       bankTransactionRef: item.bankTransactionRef || null,
       redeemRef: item._id
     });
+  } else if (!expense.bankTransactionRef && item.bankTransactionRef) {
+    expense.bankTransactionRef = item.bankTransactionRef;
+    await expense.save();
   }
 
   // Store reference so we can delete on reopen
@@ -116,10 +143,16 @@ const reopen = asyncHandler(async (req, res) => {
     item.expenseRef = null;
   }
 
-  // Unlink bank transaction if attached
+  // Unlink SMS bank transaction or remove MANUAL bank transaction created on close
   if (item.bankTransactionRef) {
     const BankTransaction = require('../models/BankTransaction');
-    await BankTransaction.findByIdAndUpdate(item.bankTransactionRef, { redeemRef: null });
+    const txn = await BankTransaction.findById(item.bankTransactionRef);
+    if (txn && txn.source === 'MANUAL') {
+      await txn.deleteOne();
+    } else if (txn) {
+      txn.redeemRef = null;
+      await txn.save();
+    }
     item.bankTransactionRef = null;
     item.source = 'MANUAL';
   }
@@ -135,6 +168,19 @@ const reopen = asyncHandler(async (req, res) => {
   res.json(item);
 });
 
+const update = asyncHandler(async (req, res) => {
+  const { amount, upiId, note } = req.body || {};
+  const item = await redeem.updateRedeem(req.params.id, { amount, upiId, note });
+
+  await audit.log({
+    action: 'REDEEM_UPDATED',
+    performedBy: req.user._id,
+    details: { id: item._id, amount: item.amount, upiId: item.upiId, note: item.note }
+  });
+
+  res.json(item);
+});
+
 const remove = asyncHandler(async (req, res) => {
   const item = await redeem.deleteRedeem(req.params.id);
 
@@ -143,10 +189,16 @@ const remove = asyncHandler(async (req, res) => {
     await Expense.findByIdAndDelete(item.expenseRef);
   }
 
-  // Unlink bank transaction
+  // Unlink SMS bank transaction or remove MANUAL bank transaction created on close
   if (item.bankTransactionRef) {
     const BankTransaction = require('../models/BankTransaction');
-    await BankTransaction.findByIdAndUpdate(item.bankTransactionRef, { redeemRef: null });
+    const txn = await BankTransaction.findById(item.bankTransactionRef);
+    if (txn && txn.source === 'MANUAL') {
+      await txn.deleteOne();
+    } else if (txn) {
+      txn.redeemRef = null;
+      await txn.save();
+    }
   }
 
   await audit.log({
@@ -158,4 +210,4 @@ const remove = asyncHandler(async (req, res) => {
   res.json({ message: 'Redeem request removed.' });
 });
 
-module.exports = { list, create, close, reopen, remove };
+module.exports = { list, create, update, close, reopen, remove };
