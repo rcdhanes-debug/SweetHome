@@ -160,7 +160,7 @@ export default function Redeem() {
   const [openPage, setOpenPage] = useState(1);
   const [closedPage, setClosedPage] = useState(1);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [lbScope, setLbScope] = useState('all'); // 'all' | 'month' | 'month_unpaid'
+  const [lbScope, setLbScope] = useState('all'); // 'all' | 'month' | 'unpaid'
   const pageSize = 8;
 
   // 1-second interval to update countdown & auto-restore expired items after 2 minutes
@@ -608,12 +608,12 @@ export default function Redeem() {
     const map = new Map();
 
     for (const r of redeems || []) {
-      if (lbScope === 'month' || lbScope === 'month_unpaid') {
+      if (lbScope === 'month') {
         const d = new Date(r.createdAt);
         const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         if (mKey !== curMonth) continue;
       }
-      if (lbScope === 'month_unpaid' && r.closed) continue;
+      if (lbScope === 'unpaid' && r.closed) continue;
       const name = r.createdBy?.name || 'Unknown';
       if (!map.has(name)) {
         map.set(name, { name, totalAmount: 0, settledAmount: 0, pendingAmount: 0, count: 0 });
@@ -1396,13 +1396,20 @@ export default function Redeem() {
 
       <BottomSheet open={showLeaderboard} onClose={() => setShowLeaderboard(false)} title="🏆 Redeem Leaderboard" maxWidth={480}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
-          <span className="muted" style={{ fontSize: '12px' }}>
-            {lbScope === 'month_unpaid'
-              ? 'Ranked by unpaid / pending requests this month'
-              : lbScope === 'month'
-                ? 'Ranked by total house spend this month'
-                : 'Ranked by total house spend via Redeem'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+            <span className="muted" style={{ fontSize: '12px' }}>
+              {lbScope === 'unpaid'
+                ? 'Ranked by all unpaid / pending requests'
+                : lbScope === 'month'
+                  ? 'Ranked by total house spend this month'
+                  : 'Ranked by total house spend via Redeem'}
+            </span>
+            {leaderboard.length > 0 && (
+              <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text)' }}>
+                Total: {formatCurrency(leaderboard.reduce((s, e) => s + e.totalAmount, 0))}
+              </span>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -1420,10 +1427,10 @@ export default function Redeem() {
             </button>
             <button
               type="button"
-              className={`btn btn--xs ${lbScope === 'month_unpaid' ? 'btn--primary' : 'btn--ghost'}`}
-              onClick={() => setLbScope('month_unpaid')}
+              className={`btn btn--xs ${lbScope === 'unpaid' ? 'btn--primary' : 'btn--ghost'}`}
+              onClick={() => setLbScope('unpaid')}
             >
-              This Month Unpaid
+              Unpaid
             </button>
           </div>
         </div>
@@ -1431,10 +1438,10 @@ export default function Redeem() {
         {leaderboard.length === 0 ? (
           <EmptyState
             icon="🏆"
-            title={lbScope === 'month_unpaid' ? 'All caught up!' : 'No redeem requests yet'}
+            title={lbScope === 'unpaid' ? 'All caught up!' : 'No redeem requests yet'}
             subtitle={
-              lbScope === 'month_unpaid'
-                ? 'No unpaid redeem requests remaining this month.'
+              lbScope === 'unpaid'
+                ? 'No unpaid redeem requests remaining.'
                 : lbScope === 'month'
                   ? 'No requests raised this month yet.'
                   : 'Redeem requests will be ranked here.'
