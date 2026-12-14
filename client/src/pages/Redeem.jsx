@@ -17,7 +17,8 @@ import {
   Zap,
   Clock,
   AlertCircle,
-  Pencil
+  Pencil,
+  Trophy
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -158,6 +159,8 @@ export default function Redeem() {
   const [viewMode, setViewMode] = useState('grouped'); // 'grouped' (combined per person) | 'individual'
   const [openPage, setOpenPage] = useState(1);
   const [closedPage, setClosedPage] = useState(1);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [lbScope, setLbScope] = useState('all'); // 'all' | 'month' | 'month_unpaid'
   const pageSize = 8;
 
   // 1-second interval to update countdown & auto-restore expired items after 2 minutes
@@ -599,6 +602,39 @@ export default function Redeem() {
   const pendingTotal = open.reduce((s, r) => s + r.amount, 0);
   const housemateList = users.length > 0 ? users.map((u) => u.name) : HOUSEMATES;
 
+  const leaderboard = useMemo(() => {
+    const nowDate = new Date();
+    const curMonth = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+    const map = new Map();
+
+    for (const r of redeems || []) {
+      if (lbScope === 'month' || lbScope === 'month_unpaid') {
+        const d = new Date(r.createdAt);
+        const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        if (mKey !== curMonth) continue;
+      }
+      if (lbScope === 'month_unpaid' && r.closed) continue;
+      const name = r.createdBy?.name || 'Unknown';
+      if (!map.has(name)) {
+        map.set(name, { name, totalAmount: 0, settledAmount: 0, pendingAmount: 0, count: 0 });
+      }
+      const entry = map.get(name);
+      const amt = Number(r.amount) || 0;
+      entry.totalAmount += amt;
+      if (r.closed) entry.settledAmount += amt;
+      else entry.pendingAmount += amt;
+      entry.count += 1;
+    }
+
+    const list = Array.from(map.values()).sort((a, b) => b.totalAmount - a.totalAmount);
+    const maxAmt = list[0]?.totalAmount || 1;
+    return list.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+      pct: Math.round((item.totalAmount / maxAmt) * 100)
+    }));
+  }, [redeems, lbScope]);
+
   return (
     <div className="page" style={{ maxWidth: '820px', margin: '0 auto', paddingBottom: '70px' }}>
       {/* Sleek Compact Header Card */}
@@ -622,9 +658,19 @@ export default function Redeem() {
           </div>
         </div>
 
-        <button type="button" className="btn btn--primary btn--sm" onClick={handleOpenForm} style={{ gap: '6px', whiteSpace: 'nowrap' }}>
-          <Plus size={16} /> Raise Request
-        </button>
+        <div className="redeem-compact-header__actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => setShowLeaderboard(true)}
+            style={{ gap: '6px', whiteSpace: 'nowrap', color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.35)' }}
+          >
+            <Trophy size={15} /> Leaderboard
+          </button>
+          <button type="button" className="btn btn--primary btn--sm" onClick={handleOpenForm} style={{ gap: '6px', whiteSpace: 'nowrap' }}>
+            <Plus size={16} /> Raise Request
+          </button>
+        </div>
       </section>
 
       {/* Segmented Control & View Switcher */}
@@ -1347,6 +1393,103 @@ export default function Redeem() {
           )}
         </>
       )}
+
+      <BottomSheet open={showLeaderboard} onClose={() => setShowLeaderboard(false)} title="🏆 Redeem Leaderboard" maxWidth={480}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
+          <span className="muted" style={{ fontSize: '12px' }}>
+            {lbScope === 'month_unpaid'
+              ? 'Ranked by unpaid / pending requests this month'
+              : lbScope === 'month'
+                ? 'Ranked by total house spend this month'
+                : 'Ranked by total house spend via Redeem'}
+          </span>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn btn--xs ${lbScope === 'all' ? 'btn--primary' : 'btn--ghost'}`}
+              onClick={() => setLbScope('all')}
+            >
+              All Time
+            </button>
+            <button
+              type="button"
+              className={`btn btn--xs ${lbScope === 'month' ? 'btn--primary' : 'btn--ghost'}`}
+              onClick={() => setLbScope('month')}
+            >
+              This Month
+            </button>
+            <button
+              type="button"
+              className={`btn btn--xs ${lbScope === 'month_unpaid' ? 'btn--primary' : 'btn--ghost'}`}
+              onClick={() => setLbScope('month_unpaid')}
+            >
+              This Month Unpaid
+            </button>
+          </div>
+        </div>
+
+        {leaderboard.length === 0 ? (
+          <EmptyState
+            icon="🏆"
+            title={lbScope === 'month_unpaid' ? 'All caught up!' : 'No redeem requests yet'}
+            subtitle={
+              lbScope === 'month_unpaid'
+                ? 'No unpaid redeem requests remaining this month.'
+                : lbScope === 'month'
+                  ? 'No requests raised this month yet.'
+                  : 'Redeem requests will be ranked here.'
+            }
+          />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {leaderboard.map((entry) => {
+              const medal = entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : `#${entry.rank}`;
+              const barColor =
+                entry.rank === 1 ? '#fbbf24' : entry.rank === 2 ? '#cbd5e1' : entry.rank === 3 ? '#f59e0b' : 'var(--accent)';
+              return (
+                <div
+                  key={entry.name}
+                  style={{
+                    background: entry.rank === 1 ? 'rgba(251, 191, 36, 0.08)' : 'var(--surface-2)',
+                    border: `1px solid ${entry.rank === 1 ? 'rgba(251, 191, 36, 0.3)' : 'var(--border)'}`,
+                    borderRadius: '12px',
+                    padding: '10px 12px'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                      <span style={{ fontSize: entry.rank <= 3 ? '18px' : '12px', fontWeight: 800, width: '24px', textAlign: 'center', color: 'var(--muted)' }}>
+                        {medal}
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: '13.5px', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {entry.name}
+                        </div>
+                        <div className="muted" style={{ fontSize: '11px' }}>
+                          {entry.count} {entry.count === 1 ? 'request' : 'requests'}
+                          {entry.pendingAmount > 0 ? ` • ${formatCurrency(entry.pendingAmount)} pending` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ fontWeight: 800, fontSize: '14.5px', color: barColor, whiteSpace: 'nowrap' }}>
+                      {formatCurrency(entry.totalAmount)}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '7px', height: '4px', borderRadius: '999px', background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+                    <div style={{ width: `${entry.pct}%`, height: '100%', background: barColor, borderRadius: '999px' }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="sheet-actions" style={{ marginTop: '16px' }}>
+          <button type="button" className="btn btn--ghost" onClick={() => setShowLeaderboard(false)}>
+            Close
+          </button>
+        </div>
+      </BottomSheet>
 
       <BottomSheet open={showForm} onClose={() => setShowForm(false)} title="Raise Redeem Request" maxWidth={520}>
         <p className="sheet-subtitle">Money spent for the house, sent to the pre-stored UPI handle after approval.</p>

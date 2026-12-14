@@ -2074,6 +2074,12 @@ textarea::placeholder {
     gap: 12px;
     padding: 12px 14px;
   }
+  .redeem-compact-header__actions {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
   .redeem-compact-header .btn {
     width: 100%;
     justify-content: center;
