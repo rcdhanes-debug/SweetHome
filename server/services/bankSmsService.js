@@ -622,8 +622,8 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
           const recipientText = String(parsed.recipient || '').toLowerCase();
           const messageText = String(message || '').toLowerCase();
 
-          // 1. Check if an OPEN Redeem request matches BOTH this payout amount AND the person's name or UPI
-          const openRedeems = await Redeem.find({ closed: false, amount: parsed.amount }).populate('createdBy', 'name upiId phone');
+          // 1. Check if an OPEN Redeem request (not already pending approval) matches BOTH this payout amount AND the person's name or UPI
+          const openRedeems = await Redeem.find({ closed: false, status: { $ne: 'PENDING_APPROVAL' }, amount: parsed.amount }).populate('createdBy', 'name upiId phone');
 
           let matchedRedeem = null;
           let matchedGroup = null;
@@ -644,7 +644,7 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
 
           // If no single open redeem matched both amount and name, check combined group sum where person matches
           if (!matchedRedeem) {
-            const allOpen = await Redeem.find({ closed: false }).populate('createdBy', 'name upiId phone');
+            const allOpen = await Redeem.find({ closed: false, status: { $ne: 'PENDING_APPROVAL' } }).populate('createdBy', 'name upiId phone');
             const groupsByPerson = new Map();
             for (const r of allOpen) {
               const pId = String(r.createdBy?._id || r.createdBy || 'unknown');
@@ -675,29 +675,13 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
           const settlerId = (defaultAdmin && mongoose.Types.ObjectId.isValid(defaultAdmin._id)) ? defaultAdmin._id : null;
 
           if (matchedRedeem) {
-            // Auto-settle single open redeem request
-            matchedRedeem.closed = true;
-            matchedRedeem.closedByName = 'Bank SMS (Auto)';
-            matchedRedeem.closedBy = settlerId;
-            matchedRedeem.closedAt = smsDate;
+            // Move single open redeem request to PENDING_APPROVAL (requires either Admin to approve)
+            matchedRedeem.status = 'PENDING_APPROVAL';
+            matchedRedeem.closed = false;
+            matchedRedeem.matchedAt = smsDate;
+            matchedRedeem.matchedAmount = parsed.amount;
             matchedRedeem.source = 'SMS';
             matchedRedeem.bankTransactionRef = transactionDoc._id;
-
-            const payerId = settlerId || (matchedRedeem.createdBy?._id && mongoose.Types.ObjectId.isValid(matchedRedeem.createdBy._id) ? matchedRedeem.createdBy._id : null);
-            let expenseDoc = null;
-            if (payerId) {
-              expenseDoc = await Expense.create({
-                amount: matchedRedeem.amount,
-                category: 'Misc',
-                description: matchedRedeem.note ? `Redeem: ${matchedRedeem.note}` : `Redeem payout — ${matchedRedeem.createdBy?.name || 'housemate'}`,
-                expenseDate: smsDate,
-                paidBy: payerId,
-                createdBy: payerId,
-                bankTransactionRef: transactionDoc._id,
-                redeemRef: matchedRedeem._id
-              });
-              matchedRedeem.expenseRef = expenseDoc._id;
-            }
 
             await matchedRedeem.save();
             transactionDoc.redeemRef = matchedRedeem._id;
@@ -705,15 +689,15 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
 
             if (settlerId) {
               await audit.log({
-                action: 'REDEEM_CLOSED',
+                action: 'REDEEM_PENDING_APPROVAL',
                 performedBy: settlerId,
                 details: {
                   id: matchedRedeem._id,
                   amount: matchedRedeem.amount,
                   source: 'SMS',
                   autoMatched: true,
-                  bankTransactionId: transactionDoc._id,
-                  expenseId: expenseDoc?._id
+                  recipient: matchedRedeem.createdBy?.name,
+                  bankTransactionId: transactionDoc._id
                 }
               });
             }
@@ -722,35 +706,18 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
               redeemId: matchedRedeem._id,
               amount: matchedRedeem.amount,
               recipient: matchedRedeem.createdBy?.name,
-              autoClosed: true
+              pendingApproval: true,
+              autoClosed: false
             };
           } else if (matchedGroup) {
-            // Auto-settle FULL COMBINED open requests for this housemate
-            const payerId = settlerId || (matchedGroup.user?._id && mongoose.Types.ObjectId.isValid(matchedGroup.user._id) ? matchedGroup.user._id : null);
-            const notes = matchedGroup.items.map((it) => it.note).filter(Boolean).join(', ');
-            let expenseDoc = null;
-
-            if (payerId) {
-              expenseDoc = await Expense.create({
-                amount: matchedGroup.total,
-                category: 'Misc',
-                description: `Redeem payout (${matchedGroup.items.length} items: ${notes || 'purchases'}) — ${matchedGroup.user?.name || 'housemate'}`,
-                expenseDate: smsDate,
-                paidBy: payerId,
-                createdBy: payerId,
-                bankTransactionRef: transactionDoc._id,
-                redeemRef: matchedGroup.items[0]._id
-              });
-            }
-
+            // Move FULL COMBINED open requests for this housemate to PENDING_APPROVAL
             for (const item of matchedGroup.items) {
-              item.closed = true;
-              item.closedByName = 'Bank SMS (Auto)';
-              item.closedBy = settlerId;
-              item.closedAt = smsDate;
+              item.status = 'PENDING_APPROVAL';
+              item.closed = false;
+              item.matchedAt = smsDate;
+              item.matchedAmount = parsed.amount;
               item.source = 'SMS';
               item.bankTransactionRef = transactionDoc._id;
-              if (expenseDoc) item.expenseRef = expenseDoc._id;
               await item.save();
             }
 
@@ -759,7 +726,7 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
 
             if (settlerId) {
               await audit.log({
-                action: 'REDEEM_CLOSED',
+                action: 'REDEEM_PENDING_APPROVAL',
                 performedBy: settlerId,
                 details: {
                   itemCount: matchedGroup.items.length,
@@ -768,8 +735,7 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
                   autoMatched: true,
                   combinedPayout: true,
                   recipient: matchedGroup.user?.name,
-                  bankTransactionId: transactionDoc._id,
-                  expenseId: expenseDoc?._id
+                  bankTransactionId: transactionDoc._id
                 }
               });
             }
@@ -779,7 +745,8 @@ async function processBankSms({ sender = '', message = '', timestamp = null, raw
               amount: matchedGroup.total,
               itemCount: matchedGroup.items.length,
               recipient: matchedGroup.user?.name,
-              autoClosed: true,
+              pendingApproval: true,
+              autoClosed: false,
               combined: true
             };
           } else {

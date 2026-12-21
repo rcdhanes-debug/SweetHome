@@ -149,6 +149,9 @@ export default function Redeem() {
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [confirmClose, setConfirmClose] = useState(null);
   const [confirmCloseAll, setConfirmCloseAll] = useState(null);
+  const [confirmApprove, setConfirmApprove] = useState(null);
+  const [confirmApproveAll, setConfirmApproveAll] = useState(null);
+  const [confirmReject, setConfirmReject] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
   const [editAmount, setEditAmount] = useState('');
   const [editUpi, setEditUpi] = useState('');
@@ -520,8 +523,103 @@ export default function Redeem() {
     }
   };
 
-  const open = (redeems || []).filter((r) => !r.closed);
-  const closed = (redeems || []).filter((r) => r.closed);
+  const confirmApproveItem = async () => {
+    const target = confirmApprove;
+    if (!target) return;
+    setConfirmApprove(null);
+    setBusy(`approve-${target._id}`);
+    try {
+      await runWithAuth(
+        {
+          title: 'Approve Redeem Payout',
+          subtitle: `${target.createdBy?.name || 'Member'} • ${formatCurrency(target.amount)}`,
+          adminOnly: true
+        },
+        (token) => redeemApi.approveRedeem(token, target._id)
+      );
+      setWaitingMap((prev) => {
+        if (!prev[target._id]) return prev;
+        const next = { ...prev };
+        delete next[target._id];
+        saveWaitingMap(next);
+        return next;
+      });
+      toast.show('✓ Redeem approved & settled');
+      await reloadRedeems();
+      await reloadExpenses();
+    } catch (err) {
+      if (err.message !== 'Cancelled') toast.show(err.message || 'Failed to approve request', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const confirmApproveGroup = async () => {
+    const target = confirmApproveAll;
+    if (!target || !target.items?.length) return;
+    setConfirmApproveAll(null);
+    setBusy(`approve-group-${target.personName}`);
+    try {
+      await runWithAuth(
+        {
+          title: `Approve All — ${target.personName}`,
+          subtitle: `${target.items.length} request(s) • ${formatCurrency(target.totalAmount)}`,
+          adminOnly: true
+        },
+        async (token) => {
+          for (const item of target.items) {
+            await redeemApi.approveRedeem(token, item._id);
+          }
+        }
+      );
+      setWaitingMap((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const item of target.items) {
+          if (next[item._id]) {
+            delete next[item._id];
+            changed = true;
+          }
+        }
+        if (changed) saveWaitingMap(next);
+        return changed ? next : prev;
+      });
+      toast.show(`✓ Approved all ${target.items.length} request(s) for ${target.personName}`);
+      await reloadRedeems();
+      await reloadExpenses();
+    } catch (err) {
+      if (err.message !== 'Cancelled') toast.show(err.message || 'Failed to approve requests', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const confirmRejectItem = async () => {
+    const target = confirmReject;
+    if (!target) return;
+    setConfirmReject(null);
+    setBusy(`reject-${target._id}`);
+    try {
+      await runWithAuth(
+        {
+          title: 'Reject SMS Match',
+          subtitle: `${target.createdBy?.name || 'Member'} • ${formatCurrency(target.amount)}`,
+          adminOnly: true
+        },
+        (token) => redeemApi.rejectRedeem(token, target._id)
+      );
+      toast.show('↩ Returned to Pending');
+      await reloadRedeems();
+    } catch (err) {
+      if (err.message !== 'Cancelled') toast.show(err.message || 'Failed to reject approval', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const pendingApproval = (redeems || []).filter((r) => !r.closed && r.status === 'PENDING_APPROVAL');
+  const open = (redeems || []).filter((r) => !r.closed && r.status !== 'PENDING_APPROVAL');
+  const closed = (redeems || []).filter((r) => r.closed || r.status === 'SETTLED');
 
   const waitingItemIds = useMemo(() => {
     return new Set(Object.keys(waitingMap));
@@ -578,6 +676,11 @@ export default function Redeem() {
     return groupRedeemsByPerson(waitingOpen);
   }, [waitingOpen, users, waitingMap]);
 
+  // Grouped pending approval
+  const groupedApproval = useMemo(() => {
+    return groupRedeemsByPerson(pendingApproval);
+  }, [pendingApproval, users, waitingMap]);
+
   const openTotalPages = Math.ceil(regularOpen.length / pageSize) || 1;
   const paginatedOpen = regularOpen.slice((openPage - 1) * pageSize, openPage * pageSize);
 
@@ -599,7 +702,7 @@ export default function Redeem() {
   const closedTotalPages = Math.ceil(filteredClosed.length / pageSize) || 1;
   const paginatedClosed = filteredClosed.slice((closedPage - 1) * pageSize, closedPage * pageSize);
 
-  const pendingTotal = open.reduce((s, r) => s + r.amount, 0);
+  const pendingTotal = [...open, ...pendingApproval].reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const housemateList = users.length > 0 ? users.map((u) => u.name) : HOUSEMATES;
 
   const leaderboard = useMemo(() => {
@@ -675,35 +778,39 @@ export default function Redeem() {
 
       {/* Segmented Control & View Switcher */}
       <div className="redeem-tab-strip">
-        <div className="redeem-segmented-control">
+        <div className="redeem-segmented-control redeem-segmented-control--3">
           <button
             type="button"
             className={`redeem-segmented-control__btn ${activeTab === 'open' ? 'redeem-segmented-control__btn--active' : ''}`}
             onClick={() => { setActiveTab('open'); setOpenPage(1); }}
           >
-            <HandCoins size={14} /> Pending ({open.length})
-            {waitingOpen.length > 0 && (
-              <span
-                style={{
-                  background: 'rgba(245, 158, 11, 0.22)',
-                  color: '#fbbf24',
-                  borderRadius: '10px',
-                  padding: '1px 6px',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  marginLeft: '4px'
-                }}
-              >
-                {waitingOpen.length} waiting
-              </span>
-            )}
+            <HandCoins size={13} />
+            <span>Pending ({open.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`redeem-segmented-control__btn ${activeTab === 'approval' ? 'redeem-segmented-control__btn--active' : ''}`}
+            onClick={() => setActiveTab('approval')}
+          >
+            <Clock size={13} />
+            <span>Approval</span>
+            <span
+              className="redeem-tab-badge"
+              style={{
+                background: pendingApproval.length > 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                color: pendingApproval.length > 0 ? '#fbbf24' : 'var(--muted)'
+              }}
+            >
+              {pendingApproval.length}
+            </span>
           </button>
           <button
             type="button"
             className={`redeem-segmented-control__btn ${activeTab === 'settled' ? 'redeem-segmented-control__btn--active' : ''}`}
             onClick={() => { setActiveTab('settled'); setClosedPage(1); }}
           >
-            <CheckCircle2 size={14} /> Settled ({closed.length})
+            <CheckCircle2 size={13} />
+            <span>Settled ({closed.length})</span>
           </button>
         </div>
 
@@ -1275,7 +1382,156 @@ export default function Redeem() {
               </section>
             )}
       </>
-    )) : (
+    )) : activeTab === 'approval' ? (
+        /* Pending Approval Tab (SMS matched, awaiting either Admin approval) */
+        pendingApproval.length === 0 ? (
+          <EmptyState
+            icon="✅"
+            title="No payouts awaiting approval"
+            subtitle="When a bank SMS debit matches a pending redeem request, it appears here for either admin to approve."
+          />
+        ) : (
+          <>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '9px 12px',
+                borderRadius: '10px',
+                background: 'rgba(245, 158, 11, 0.09)',
+                border: '1px solid rgba(245, 158, 11, 0.28)',
+                marginBottom: '14px',
+                fontSize: '11.5px',
+                color: '#fde68a',
+                lineHeight: 1.45
+              }}
+            >
+              <Clock size={14} style={{ color: '#fbbf24', flexShrink: 0 }} />
+              <span>
+                <strong>Approval Required:</strong> These requests matched a bank debit SMS. Either admin can <strong>Approve</strong> to move them to Settled, or <strong>Reject</strong> to return them to Pending.
+              </span>
+            </div>
+
+            <div className="redeem-compact-list">
+              {groupedApproval.map((group) => (
+                <div key={`approval-${group.personName}`} className="redeem-waiting-card">
+                  <div className="redeem-waiting-card__top">
+                    <div className="redeem-compact-card__left">
+                      <div className="redeem-compact-card__avatar" style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)' }}>
+                        {group.personName.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="redeem-compact-card__person-meta">
+                        <div className="redeem-compact-card__name-row">
+                          <span className="redeem-compact-card__name">{group.personName}</span>
+                          <span className="redeem-compact-card__upi-pill" style={{ cursor: 'default' }}>
+                            {group.upiId}
+                          </span>
+                          <span
+                            className="badge"
+                            style={{
+                              background: 'rgba(16, 185, 129, 0.16)',
+                              color: '#34d399',
+                              border: '1px solid rgba(16, 185, 129, 0.3)',
+                              fontSize: '10px',
+                              padding: '1px 6px',
+                              fontWeight: 700
+                            }}
+                          >
+                            ⚡ SMS Match
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="redeem-waiting-card__actions">
+                      <span className="redeem-compact-card__total" style={{ color: '#fbbf24' }}>
+                        {formatCurrency(group.totalAmount)}
+                      </span>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          className="btn btn--primary btn--xs"
+                          style={{ gap: '5px', background: 'linear-gradient(135deg, #10b981, #059669)', borderColor: 'transparent' }}
+                          disabled={busy === `approve-group-${group.personName}`}
+                          onClick={() => setConfirmApproveAll(group)}
+                        >
+                          <CheckCircle2 size={12} />
+                          <span>{group.items.length > 1 ? `Approve All (${group.items.length})` : 'Approve'}</span>
+                        </button>
+                      ) : (
+                        <span className="redeem-waiting-badge">Awaiting Admin</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="redeem-compact-products" style={{ background: 'rgba(0,0,0,0.28)', borderColor: 'rgba(245, 158, 11, 0.18)' }}>
+                    {group.items.map((item, idx) => (
+                      <div key={`app-it-${item._id}`} className="redeem-compact-item-row" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="redeem-compact-item-desc">
+                            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px' }}>
+                              <span style={{ color: 'var(--muted)', marginRight: '2px', fontSize: '11px', fontWeight: 700 }}>
+                                {idx + 1}.
+                              </span>
+                              {parseProducts(item.note).length > 0 ? (
+                                <div className="product-chips-list">
+                                  {parseProducts(item.note).map((p, pIdx) => (
+                                    <span key={pIdx} className="product-chip-badge">
+                                      {p}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--muted)', fontStyle: 'italic', fontSize: '11.5px' }}>
+                                  Redeem item (no note)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="redeem-compact-item-meta">
+                            Matched {item.matchedAt ? `${formatDate(item.matchedAt)} • ${formatTime(item.matchedAt)}` : `${formatDate(item.createdAt)}`}
+                          </div>
+                        </div>
+
+                        <div className="redeem-compact-item-right">
+                          <span className="redeem-compact-item-amt" style={{ color: '#fbbf24' }}>
+                            {formatCurrency(item.amount)}
+                          </span>
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--xs"
+                                style={{ gap: '4px', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.35)' }}
+                                disabled={busy === `approve-${item._id}`}
+                                onClick={() => setConfirmApprove(item)}
+                                title="Approve & settle"
+                              >
+                                <CheckCircle2 size={11} /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--xs"
+                                style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.35)' }}
+                                disabled={busy === `reject-${item._id}`}
+                                onClick={() => setConfirmReject(item)}
+                                title="Reject match & return to Pending"
+                              >
+                                <X size={12} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )
+    ) : (
         /* Settled History Tab */
         <>
           <div className="redeem-search-input">
@@ -1662,6 +1918,37 @@ export default function Redeem() {
         title="Close Redeem Request"
         message={`Mark the ${formatCurrency(confirmClose?.amount || 0)} request from ${confirmClose?.createdBy?.name || 'this housemate'} as closed & settled? This will also record the house expense.`}
         confirmLabel="Close & Settle"
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmApprove)}
+        onClose={() => setConfirmApprove(null)}
+        onConfirm={confirmApproveItem}
+        loading={busy === `approve-${confirmApprove?._id}`}
+        title="Approve Redeem Payout"
+        message={`Approve and settle the ${formatCurrency(confirmApprove?.amount || 0)} SMS-matched request from ${confirmApprove?.createdBy?.name || 'this housemate'}?`}
+        confirmLabel="Approve & Settle"
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmApproveAll)}
+        onClose={() => setConfirmApproveAll(null)}
+        onConfirm={confirmApproveGroup}
+        loading={busy === `approve-group-${confirmApproveAll?.personName}`}
+        title={`Approve All for ${confirmApproveAll?.personName || 'Member'}`}
+        message={`Approve and settle all ${confirmApproveAll?.items?.length || 0} SMS-matched request(s) totaling ${formatCurrency(confirmApproveAll?.totalAmount || 0)} for ${confirmApproveAll?.personName || 'this housemate'}?`}
+        confirmLabel="Approve All"
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmReject)}
+        onClose={() => setConfirmReject(null)}
+        onConfirm={confirmRejectItem}
+        loading={busy === `reject-${confirmReject?._id}`}
+        title="Reject SMS Match"
+        message={`Reject the SMS match for ${confirmReject?.createdBy?.name || 'this housemate'} (${formatCurrency(confirmReject?.amount || 0)}) and return it to Pending?`}
+        confirmLabel="Reject"
+        danger
       />
 
       <ConfirmModal

@@ -20,6 +20,7 @@ const Noticeboard = lazy(() => import('./pages/Noticeboard'));
 const Members = lazy(() => import('./pages/Members'));
 
 import UpdateBanner from './components/UpdateBanner';
+import Snowfall from './components/Snowfall';
 
 const INTRO_KEY = 'homehq_intro_seen';
 
@@ -62,6 +63,7 @@ export default function App() {
 
   const app = (
     <ToastProvider>
+      <Snowfall />
       <UpdateBanner />
       <AppProvider>
         <AuthProvider>

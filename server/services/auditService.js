@@ -7,6 +7,8 @@ const ACTION_TITLES = {
   EXPENSE_DELETED: '🗑️ Expense Removed',
   REDEEM_CREATED: '🤝 Redeem Request Raised',
   REDEEM_UPDATED: '✏️ Redeem Request Edited',
+  REDEEM_PENDING_APPROVAL: '⏳ Redeem Matched — Pending Approval',
+  REDEEM_REJECTED: '↩️ Redeem Approval Rejected',
   REDEEM_CLOSED: '✅ Redeem Request Settled',
   REDEEM_REOPENED: '🔄 Redeem Request Reopened',
   REDEEM_DELETED: '🗑️ Redeem Request Removed',

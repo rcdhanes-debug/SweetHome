@@ -22,7 +22,8 @@ async function listRedeems() {
   return Redeem.find()
     .sort({ closed: 1, createdAt: -1 })
     .populate('createdBy', 'name')
-    .populate('closedBy', 'name');
+    .populate('closedBy', 'name')
+    .populate('approvedBy', 'name');
 }
 
 async function createRedeem({ amount, upiId, note, createdBy }) {
@@ -30,7 +31,8 @@ async function createRedeem({ amount, upiId, note, createdBy }) {
     amount: validateAmount(amount),
     upiId: validateUpi(upiId),
     note: String(note || '').trim().slice(0, 300),
-    createdBy
+    createdBy,
+    status: 'PENDING'
   });
   return Redeem.findById(redeem._id).populate('createdBy', 'name');
 }
@@ -42,17 +44,50 @@ async function setRedeemClosed(id, { closed, performedBy, closedByName }) {
   if (closed) {
     if (redeem.closed) throw new AppError('This redeem request is already closed.', 409);
     redeem.closed = true;
+    redeem.status = 'SETTLED';
     redeem.closedBy = performedBy || null;
     redeem.closedByName = closedByName || '';
     redeem.closedAt = new Date();
+    redeem.approvedBy = performedBy || null;
+    redeem.approvedByName = closedByName || '';
+    redeem.approvedAt = new Date();
   } else {
     redeem.closed = false;
+    redeem.status = 'PENDING';
     redeem.closedBy = null;
     redeem.closedByName = '';
     redeem.closedAt = null;
+    redeem.approvedBy = null;
+    redeem.approvedByName = '';
+    redeem.approvedAt = null;
+    redeem.matchedAt = null;
+    redeem.matchedAmount = null;
   }
   await redeem.save();
-  return Redeem.findById(redeem._id).populate('createdBy', 'name').populate('closedBy', 'name');
+  return Redeem.findById(redeem._id)
+    .populate('createdBy', 'name')
+    .populate('closedBy', 'name')
+    .populate('approvedBy', 'name');
+}
+
+async function rejectRedeemApproval(id) {
+  const redeem = await Redeem.findById(id);
+  if (!redeem) throw new AppError('Redeem request not found.', 404);
+  if (redeem.closed) throw new AppError('Cannot reject an already settled redeem request.', 409);
+
+  const prevTxnRef = redeem.bankTransactionRef;
+  redeem.status = 'PENDING';
+  redeem.matchedAt = null;
+  redeem.matchedAmount = null;
+  redeem.bankTransactionRef = null;
+  redeem.source = 'MANUAL';
+  await redeem.save();
+
+  const populated = await Redeem.findById(redeem._id)
+    .populate('createdBy', 'name')
+    .populate('closedBy', 'name')
+    .populate('approvedBy', 'name');
+  return { item: populated, prevTxnRef };
 }
 
 async function updateRedeem(id, { amount, upiId, note }) {
@@ -80,5 +115,6 @@ module.exports = {
   createRedeem,
   updateRedeem,
   setRedeemClosed,
+  rejectRedeemApproval,
   deleteRedeem
 };

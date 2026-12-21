@@ -1940,6 +1940,24 @@ textarea::placeholder {
   border: 1px solid var(--border);
 }
 
+.redeem-segmented-control--3 {
+  display: inline-flex;
+  flex-wrap: nowrap;
+}
+
+.redeem-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .redeem-segmented-control__btn {
   padding: 6px 14px;
   font-size: 12.5px;
@@ -2097,11 +2115,25 @@ textarea::placeholder {
     width: 100%;
     display: flex;
   }
+  .redeem-segmented-control--3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 2px;
+  }
   .redeem-segmented-control__btn {
     flex: 1;
     justify-content: center;
-    padding: 8px 6px;
-    font-size: 12.5px;
+    padding: 7px 4px;
+    font-size: 11px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .redeem-tab-badge {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 9.5px;
   }
   .redeem-compact-card {
     padding: 10px 12px;
@@ -6435,4 +6467,115 @@ textarea::placeholder {
   font-size: 12px;
   color: #fde68a;
   gap: 8px;
+}
+
+/* ─── Seasonal Christmas Snowfall (Auto-expires Jan 4, 2027) ─── */
+.snowfall-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.snowflake {
+  position: absolute;
+  top: -24px;
+  color: #f8fafc;
+  will-change: transform;
+  animation-name: snowfall-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  user-select: none;
+}
+
+.snowflake--dot {
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(226, 232, 240, 0.4) 70%, transparent 100%);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+.snowflake--glyph {
+  line-height: 1;
+  text-shadow: 0 0 6px rgba(186, 230, 253, 0.6);
+}
+
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 18px), 52vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(0, 106vh, 0) rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall-layer {
+    display: none;
+  }
+}
+
+/* ─── Hanging Christmas Snowman Ornament (Auto-expires Jan 4, 2027) ─── */
+.hanging-snowman {
+  pointer-events: none;
+  transform-origin: top center;
+  animation: snowman-sway 4.2s ease-in-out infinite;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+  user-select: none;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.desktop-nav__brand .brand-name,
+.topbar__brand .brand-name {
+  white-space: nowrap;
+}
+
+.hanging-snowman--brand {
+  position: absolute;
+  top: -20px;
+  right: -10px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.hanging-snowman--mobile {
+  position: absolute;
+  top: -10px;
+  left: calc(100% + 10px);
+  display: flex;
+  align-items: flex-start;
+}
+
+.hanging-snowman--mobile svg {
+  width: 28px;
+  height: 46px;
+}
+
+@media (max-width: 390px) {
+  .hanging-snowman--mobile {
+    left: calc(100% + 6px);
+  }
+  .hanging-snowman--mobile svg {
+    width: 24px;
+    height: 40px;
+  }
+}
+
+@keyframes snowman-sway {
+  0%, 100% {
+    transform: rotate(-5.5deg);
+  }
+  50% {
+    transform: rotate(5.5deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hanging-snowman {
+    animation: none;
+  }
 }

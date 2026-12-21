@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { greeting } from '../utils/format';
 import NotificationBell from './NotificationBell';
+import HangingSnowman from './HangingSnowman';
 
 const NAV = [
   { to: '/dashboard', label: 'Home', icon: House },
@@ -95,12 +96,13 @@ export default function Layout() {
         ))}
       </div>
       <aside className="desktop-nav">
-          <div className="desktop-nav__brand">
+          <div className="desktop-nav__brand" style={{ position: 'relative' }}>
             <span className="brand-logo">SH</span>
             <div>
               <div className="brand-name">Sweet Home</div>
               <div className="brand-month">{funding?.monthLabel || ''}</div>
             </div>
+            <HangingSnowman variant="brand" />
           </div>
         <NavItems renderItem={(to, label, Icon) => navLink(to, label, Icon, 'desktop-nav__item', 'desktop-nav-pill')} placement="desktop" />
         <div className="desktop-nav__admin">
@@ -115,12 +117,13 @@ export default function Layout() {
 
       <header className="topbar">
         <div className="topbar__inner">
-          <div className="topbar__brand">
+          <div className="topbar__brand" style={{ position: 'relative' }}>
             <span className="brand-logo">SH</span>
             <div>
               <div className="brand-name">Sweet Home</div>
               <div className="brand-month">{funding?.monthLabel || ''}</div>
             </div>
+            <HangingSnowman variant="mobile" />
           </div>
 
           <div className="topbar__right">
