@@ -35,6 +35,7 @@ app.use('/api/admin', require('./routes/adminRoutes'));
 // app.use('/api/photo', require('./routes/photoRoutes'));
 app.use('/api/push', require('./routes/pushRoutes'));
 app.use('/api/bank', require('./routes/bankRoutes'));
+app.use('/api/cricket', require('./routes/cricketRoutes'));
 
 // Serve the built client in production.
 const clientDist = path.join(__dirname, '..', 'client', 'dist');

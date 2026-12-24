@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
-import { House, Wallet, Receipt, CalendarDays, ClipboardList, ShieldCheck, Users, CalendarClock, CheckCircle2, HandCoins, Landmark } from 'lucide-react';
+import { House, Wallet, Receipt, CalendarDays, ClipboardList, ShieldCheck, Users, CalendarClock, CheckCircle2, HandCoins, Landmark, Trophy } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
@@ -15,6 +15,7 @@ const NAV = [
   { to: '/chores', label: 'Schedule', icon: CalendarDays },
   { to: '/noticeboard', label: 'Board', icon: ClipboardList },
   { to: '/calendar', label: 'Calendar', icon: CalendarClock },
+  { to: '/scorecard', label: 'Scorecard', icon: Trophy },
   { to: '/members', label: 'Members', icon: Users }
 ];
 
@@ -50,6 +51,7 @@ export default function Layout() {
     '/noticeboard': 'Noticeboard',
     '/members': 'Members',
     '/calendar': 'Calendar',
+    '/scorecard': 'Cricket Scorecard',
     '/bank': 'Bank Account & History',
     '/admin': 'Admin'
   };

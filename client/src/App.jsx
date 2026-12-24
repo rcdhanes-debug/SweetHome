@@ -18,6 +18,7 @@ const Print = lazy(() => import('./pages/Print'));
 const Calendar = lazy(() => import('./pages/Calendar'));
 const Noticeboard = lazy(() => import('./pages/Noticeboard'));
 const Members = lazy(() => import('./pages/Members'));
+const Scorecard = lazy(() => import('./pages/Scorecard'));
 
 import UpdateBanner from './components/UpdateBanner';
 import Snowfall from './components/Snowfall';
@@ -82,6 +83,7 @@ export default function App() {
                   <Route path="/noticeboard" element={<Noticeboard />} />
                   <Route path="/members" element={<Members />} />
                   <Route path="/calendar" element={<Calendar />} />
+                  <Route path="/scorecard" element={<Scorecard />} />
                   <Route path="/admin" element={<Admin />} />
                   <Route path="/bank" element={<Navigate to="/expenses" replace />} />
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
