@@ -134,6 +134,31 @@ export default function Layout() {
                 <ShieldCheck size={14} /> Admin
               </span>
             )}
+            <Link to="/scorecard" className={`topbar__admin topbar__cricket ${location.pathname === '/scorecard' ? 'is-active' : ''}`} title="Cricket Scorecard" aria-label="Cricket Scorecard">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="cricket-svg">
+                <defs>
+                  <linearGradient id="cbBatGrad" x1="6" y1="18" x2="18" y2="4" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#fde047" />
+                    <stop offset="55%" stopColor="#f59e0b" />
+                    <stop offset="100%" stopColor="#b45309" />
+                  </linearGradient>
+                  <radialGradient id="cbBallGrad" cx="35%" cy="35%" r="65%">
+                    <stop offset="0%" stopColor="#ff6b6b" />
+                    <stop offset="55%" stopColor="#ef4444" />
+                    <stop offset="100%" stopColor="#991b1b" />
+                  </radialGradient>
+                </defs>
+                <g className="cricket-bat">
+                  <path d="M13.6 4.2l5.2 5.2-8.2 8.2a1.8 1.8 0 0 1-2.5 0l-2.7-2.7a1.8 1.8 0 0 1 0-2.5l8.2-8.2z" fill="url(#cbBatGrad)" stroke="#78350f" strokeWidth="1.2" strokeLinejoin="round" />
+                  <path d="M16.2 6.8l3.6-3.6" stroke="#22c55e" strokeWidth="2.4" strokeLinecap="round" />
+                  <path d="M16.8 6.2l2.2-2.2" stroke="#0f172a" strokeWidth="1" strokeLinecap="round" strokeDasharray="1.2 1.2" />
+                </g>
+                <g className="cricket-ball">
+                  <circle cx="18.6" cy="18.2" r="3" fill="url(#cbBallGrad)" stroke="#7f1d1d" strokeWidth="0.9" />
+                  <path d="M16.6 16.9c1.1.8 2.4 1.6 3.7 2.4" stroke="#ffffff" strokeWidth="0.85" strokeLinecap="round" strokeDasharray="1 1" />
+                </g>
+              </svg>
+            </Link>
             <Link to="/admin" className={`topbar__admin ${location.pathname === '/admin' ? 'is-active' : ''}`} title="Admin Mode">
               <ShieldCheck size={18} />
             </Link>

@@ -116,6 +116,43 @@ function formatCricbuzzScore(teamScore) {
   return { text, innings };
 }
 
+function convertGmtToIst(text) {
+  if (!text) return '';
+  const str = String(text);
+  // Matches e.g. "Dec 24, 13:30 GMT" or "Dec 24, 13:30 UTC"
+  const full = str.replace(
+    /\b([A-Za-z]{3,9})\s+(\d{1,2}),\s*(\d{1,2}):(\d{2})\s*(?:GMT|UTC)\b/g,
+    (_, mon, day, hh, mm) => {
+      const year = new Date().getUTCFullYear();
+      const parsed = Date.parse(`${mon} ${day}, ${year} ${hh.padStart(2, '0')}:${mm}:00 UTC`);
+      if (Number.isNaN(parsed)) return `${mon} ${day}, ${hh}:${mm} GMT`;
+      const d = new Date(parsed);
+      const datePart = d.toLocaleDateString('en-US', {
+        timeZone: 'Asia/Kolkata',
+        month: 'short',
+        day: 'numeric'
+      });
+      const timePart = d.toLocaleTimeString('en-US', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+      return `${datePart}, ${timePart} IST`;
+    }
+  );
+  // Fallback for bare "13:30 GMT"
+  return full.replace(/\b(\d{1,2}):(\d{2})\s*(?:GMT|UTC)\b/g, (_, hh, mm) => {
+    const totalMin = Number(hh) * 60 + Number(mm) + 330;
+    const istMin = ((totalMin % 1440) + 1440) % 1440;
+    const h24 = Math.floor(istMin / 60);
+    const m = istMin % 60;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period} IST`;
+  });
+}
+
 function normalizeState(state = '') {
   const s = String(state).toLowerCase();
   if (s.includes('progress') || s.includes('live') || s.includes('break') || s.includes('lunch') || s.includes('tea') || s.includes('stumps') || s.includes('rain') || s.includes('delay') || s.includes('toss')) {
@@ -176,7 +213,7 @@ async function fetchFromCricbuzz() {
           state: info.state || '',
           stateKind,
           isLive,
-          status: info.status || info.state || 'Live',
+          status: convertGmtToIst(info.status || info.state || 'Live'),
           startTime: lastStart ? new Date(lastStart).toISOString() : null,
           venue: venueParts.join(', '),
           teamA: {
@@ -259,7 +296,7 @@ async function fetchFromCricApi(apiKey) {
       state: isLive ? 'In Progress' : m.matchEnded ? 'Complete' : 'Upcoming',
       stateKind,
       isLive,
-      status: m.status || (isLive ? 'Live' : 'Scheduled'),
+      status: convertGmtToIst(m.status || (isLive ? 'Live' : 'Scheduled')),
       startTime: m.dateTimeGMT || null,
       venue: m.venue || '',
       teamA: {
@@ -562,7 +599,7 @@ async function getMatchScorecard(matchId) {
       matchDesc: matchHeader.matchDescription || '',
       matchFormat: matchHeader.matchFormat || '',
       state: matchHeader.state || '',
-      status: matchHeader.status || '',
+      status: convertGmtToIst(matchHeader.status || ''),
       toss,
       playerOfMatch: (matchHeader.playersOfTheMatch || []).map((p) => p.name).filter(Boolean).join(', ')
     },
@@ -594,7 +631,7 @@ function parseMatchEntry(m, fallbackSeries = '') {
   const s1 = formatCricbuzzScore(m.matchScore?.team1Score);
   const s2 = formatCricbuzzScore(m.matchScore?.team2Score);
   const stateKind = normalizeState(info.state);
-  const status = String(info.status || info.state || '');
+  const status = convertGmtToIst(String(info.status || info.state || ''));
   const statusLower = status.toLowerCase();
   const isCskTeam1 = String(info.team1?.teamName || '').toLowerCase().includes('chennai');
   const opponent = isCskTeam1 ? info.team2 : info.team1;
@@ -767,6 +804,7 @@ async function fetchPlayerProfile(player) {
           intro: firstStory.intro || '',
           date: firstStory.pubTime
             ? new Date(Number(firstStory.pubTime)).toLocaleDateString('en-IN', {
+                timeZone: 'Asia/Kolkata',
                 day: 'numeric',
                 month: 'short',
                 year: '2-digit'
@@ -976,6 +1014,7 @@ async function discoverRecentSeriesMatchInfos() {
 function formatShortDate(ms) {
   if (!ms) return '';
   return new Date(Number(ms)).toLocaleDateString('en-GB', {
+    timeZone: 'Asia/Kolkata',
     day: '2-digit',
     month: 'short',
     year: '2-digit'

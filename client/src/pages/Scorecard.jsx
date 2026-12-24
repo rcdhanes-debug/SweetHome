@@ -26,6 +26,143 @@ import '../styles/scorecard.css';
 
 const CATEGORY_FILTERS = ['All', 'Live', 'International', 'League', 'Domestic', 'Women'];
 
+const CSK_SUPPORT_STAFF = [
+  {
+    name: 'MS Dhoni',
+    role: 'Team Mentor',
+    tag: 'Mentor',
+    country: 'IND',
+    meta: '5× IPL Champion',
+    photoUrl: 'https://static.cricbuzz.com/a/img/v1/152x152/i1/c170677/player.jpg',
+    profileUrl: 'https://www.cricbuzz.com/profiles/265/ms-dhoni'
+  },
+  {
+    name: 'Zaheer Khan',
+    role: 'Head Coach',
+    tag: 'Coach',
+    country: 'IND',
+    meta: '2011 WC Winner',
+    photoUrl: 'https://upload.wikimedia.org/wikipedia/commons/2/27/Zaheer_Khan_at_the_CPAA_show_2018_%28cropped%29.jpg',
+    profileUrl: 'https://en.wikipedia.org/wiki/Zaheer_Khan'
+  },
+  {
+    name: 'Mohit Sharma',
+    role: 'Bowling Coach',
+    tag: 'Bowling',
+    country: 'IND',
+    meta: '2014 Purple Cap',
+    photoUrl: '',
+    profileUrl: 'https://en.wikipedia.org/wiki/Mohit_Sharma'
+  },
+  {
+    name: 'Albie Morkel',
+    role: 'Assistant Coach',
+    tag: 'Assistant',
+    country: 'SA',
+    meta: 'CSK Legend',
+    photoUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Albie_Morkel_2.jpg/330px-Albie_Morkel_2.jpg',
+    profileUrl: 'https://en.wikipedia.org/wiki/Albie_Morkel'
+  },
+  {
+    name: 'Gareth Batty',
+    role: 'Assistant Coach',
+    tag: 'Assistant',
+    country: 'ENG',
+    meta: 'Spin Specialist',
+    photoUrl: '',
+    profileUrl: 'https://en.wikipedia.org/wiki/Gareth_Batty'
+  },
+  {
+    name: 'Sridharan Sriram',
+    role: 'Assistant Coach',
+    tag: 'Assistant',
+    country: 'IND',
+    meta: 'Retained • Strategy',
+    photoUrl: '',
+    profileUrl: 'https://www.cricbuzz.com/profiles/3942/sridharan-sriram'
+  },
+  {
+    name: 'James Foster',
+    role: 'Fielding Coach',
+    tag: 'Fielding',
+    country: 'ENG',
+    meta: 'Retained • Fielding',
+    photoUrl: '',
+    profileUrl: 'https://en.wikipedia.org/wiki/James_Foster_(cricketer)'
+  }
+];
+
+const NATION_FLAG_CODES = {
+  india: 'in',
+  'sri lanka': 'lk',
+  australia: 'au',
+  england: 'gb-eng',
+  'south africa': 'za',
+  'new zealand': 'nz',
+  pakistan: 'pk',
+  bangladesh: 'bd',
+  afghanistan: 'af',
+  ireland: 'ie',
+  zimbabwe: 'zw',
+  netherlands: 'nl',
+  scotland: 'gb-sct',
+  namibia: 'na',
+  nepal: 'np',
+  'united states': 'us',
+  usa: 'us',
+  'united arab emirates': 'ae',
+  uae: 'ae',
+  oman: 'om',
+  thailand: 'th',
+  uzbekistan: 'uz',
+  philippines: 'ph',
+  singapore: 'sg',
+  'hong kong': 'hk',
+  kenya: 'ke',
+  canada: 'ca',
+  uganda: 'ug',
+  'papua new guinea': 'pg',
+  japan: 'jp',
+  malaysia: 'my',
+  kuwait: 'kw',
+  bahrain: 'bh',
+  qatar: 'qa',
+  'saudi arabia': 'sa',
+  maldives: 'mv',
+  bhutan: 'bt',
+  italy: 'it',
+  jersey: 'je',
+  bermuda: 'bm'
+};
+
+function getTeamFlagUrl(teamName = '') {
+  const cleaned = String(teamName || '')
+    .toLowerCase()
+    .replace(/\s+(women|men|w|u19|a|xi|emerging)$/i, '')
+    .trim();
+  const code = NATION_FLAG_CODES[cleaned];
+  if (!code) return '';
+  return `https://flagcdn.com/w80/${code}.png`;
+}
+
+function TeamBadge({ name, shortName, alt = false }) {
+  const [failed, setFailed] = useState(false);
+  const flagUrl = getTeamFlagUrl(name);
+
+  if (flagUrl && !failed) {
+    return (
+      <img
+        src={flagUrl}
+        alt={name}
+        className="sc-flag-badge"
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return <span className={`sc-monogram ${alt ? 'sc-monogram--alt' : ''}`}>{shortName || 'T'}</span>;
+}
+
 function fmtClass(fmt = '') {
   const f = String(fmt).toUpperCase();
   if (f.includes('ODI')) return 'sc-fmt sc-fmt--odi';
@@ -42,6 +179,7 @@ function roleLabel(role) {
 
 function PlayerCartoonAvatar({ name, photoUrl, isLive }) {
   const [failed, setFailed] = useState(false);
+  const isPlaceholder = !photoUrl || /\/c182026\//.test(photoUrl);
   const initials = String(name || '?')
     .split(/\s+/)
     .filter(Boolean)
@@ -52,7 +190,7 @@ function PlayerCartoonAvatar({ name, photoUrl, isLive }) {
 
   return (
     <div className="sc-avatar-wrap">
-      {photoUrl && !failed ? (
+      {!isPlaceholder && !failed ? (
         <img
           src={photoUrl}
           alt={name}
@@ -196,13 +334,28 @@ export default function Scorecard() {
     if (!selectedPlayer) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    // Push a history entry so mobile Back closes the popup instead of leaving the page
+    const pushed = { scPlayerModal: true };
+    window.history.pushState(pushed, '');
+    let closedByPop = false;
+
+    const onPopState = () => {
+      closedByPop = true;
+      setSelectedPlayer(null);
+    };
     const onKey = (e) => {
       if (e.key === 'Escape') setSelectedPlayer(null);
     };
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
+      window.removeEventListener('popstate', onPopState);
       window.removeEventListener('keydown', onKey);
+      if (!closedByPop && window.history.state?.scPlayerModal) {
+        window.history.back();
+      }
     };
   }, [selectedPlayer]);
 
@@ -615,7 +768,14 @@ export default function Scorecard() {
               </div>
               {liveFeed.updatedAt && (
                 <span className="sc-updated">
-                  {new Date(liveFeed.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                  {new Date(liveFeed.updatedAt).toLocaleTimeString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: true
+                  })}{' '}
+                  IST
                 </span>
               )}
             </div>
@@ -688,7 +848,7 @@ export default function Scorecard() {
                     <div className="sc-card__body">
                       <div className="sc-team-row">
                         <div className="sc-team-left">
-                          <span className="sc-monogram">{m.teamA?.shortName || 'T1'}</span>
+                          <TeamBadge name={m.teamA?.name} shortName={m.teamA?.shortName || 'T1'} />
                           <span className="sc-team-name">
                             {m.teamA?.name}
                             {m.teamA?.batting && <span className="sc-bat-dot" />}
@@ -713,7 +873,7 @@ export default function Scorecard() {
                       {m.teamB?.name && (
                         <div className="sc-team-row">
                           <div className="sc-team-left">
-                            <span className="sc-monogram sc-monogram--alt">{m.teamB?.shortName || 'T2'}</span>
+                            <TeamBadge name={m.teamB?.name} shortName={m.teamB?.shortName || 'T2'} alt />
                             <span className="sc-team-name">
                               {m.teamB?.name}
                               {m.teamB?.batting && <span className="sc-bat-dot" />}
@@ -1057,7 +1217,11 @@ export default function Scorecard() {
                           {m.seriesName}{m.venue ? ` • ${m.venue}` : ''}
                         </div>
                       </div>
-                      <span className="sc-fmt">{m.startTime ? new Date(m.startTime).toLocaleDateString() : 'TBC'}</span>
+                      <span className="sc-fmt">
+                        {m.startTime
+                          ? `${new Date(m.startTime).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' })} • ${new Date(m.startTime).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })} IST`
+                          : 'TBC'}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1066,6 +1230,36 @@ export default function Scorecard() {
                   No upcoming CSK matches are currently scheduled on Cricbuzz (next IPL fixture list will appear automatically once announced).
                 </div>
               )}
+            </div>
+
+            {/* Support Staff — Horizontal Scroll Cards */}
+            <div className="sc-sheet">
+              <div className="sc-sheet__head">
+                <span className="sc-sheet__title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Users size={14} /> CSK Support Staff
+                </span>
+                <span className="sc-sheet__sub">{CSK_SUPPORT_STAFF.length} members</span>
+              </div>
+              <div className="sc-staff-strip">
+                {CSK_SUPPORT_STAFF.map((st) => (
+                  <a
+                    key={st.name}
+                    href={st.profileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`sc-staff-card sc-staff-card--${st.tag.toLowerCase()}`}
+                  >
+                    <div className="sc-staff-card__top">
+                      <span className="sc-staff-country">{st.country}</span>
+                      <ExternalLink size={11} style={{ color: 'var(--sc-muted)' }} />
+                    </div>
+                    <PlayerCartoonAvatar name={st.name} photoUrl={st.photoUrl} isLive={false} />
+                    <div className="sc-staff-card__name">{st.name}</div>
+                    <span className={`sc-staff-card__role sc-staff-role--${st.tag.toLowerCase()}`}>{st.role}</span>
+                    <span className="sc-staff-card__meta">{st.meta}</span>
+                  </a>
+                ))}
+              </div>
             </div>
           </>
         )}

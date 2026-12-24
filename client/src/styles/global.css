@@ -6612,3 +6612,52 @@ textarea::placeholder {
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* ─── Animated Colorful Mobile Cricket Quick-Nav Icon ──────────── */
+.topbar__cricket {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(34, 197, 94, 0.16)) !important;
+  border-color: rgba(250, 204, 21, 0.45) !important;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.22);
+  position: relative;
+  overflow: visible;
+}
+
+.topbar__cricket:hover,
+.topbar__cricket.is-active {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.3), rgba(34, 197, 94, 0.28)) !important;
+  border-color: rgba(250, 204, 21, 0.85) !important;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.42);
+}
+
+.cricket-bat {
+  transform-origin: 18px 5px;
+  animation: cbBatSwing 2.4s ease-in-out infinite;
+}
+
+.cricket-ball {
+  transform-origin: 18.6px 18.2px;
+  animation: cbBallBounce 2.4s ease-in-out infinite;
+}
+
+@keyframes cbBatSwing {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-14deg); }
+  36% { transform: rotate(8deg); }
+  52% { transform: rotate(-4deg); }
+  66% { transform: rotate(0deg); }
+}
+
+@keyframes cbBallBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  22% { transform: translateY(-2.4px) scale(1.06); }
+  36% { transform: translate(1.2px, -3.2px) scale(1.1); }
+  54% { transform: translate(0, 0) scale(0.96); }
+  68% { transform: translateY(-1px) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cricket-bat,
+  .cricket-ball {
+    animation: none;
+  }
+}

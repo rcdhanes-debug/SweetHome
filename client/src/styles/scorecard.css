@@ -2633,3 +2633,222 @@
     font-size: 24px;
   }
 }
+
+/* ─── CSK Support Staff Horizontal Scroll Cards ────────────────── */
+.sc-staff-strip {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.sc-staff-card {
+  flex: 0 0 148px;
+  scroll-snap-align: start;
+  background: linear-gradient(180deg, #fefce8 0%, #ffffff 55%);
+  border: 1px solid #fde68a;
+  border-top: 3px solid #eab308;
+  border-radius: 14px;
+  padding: 14px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  text-decoration: none;
+  color: inherit;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.sc-staff-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.09);
+  border-color: #eab308;
+}
+
+.sc-staff-card--mentor {
+  background: linear-gradient(180deg, #fef08a 0%, #fffbeb 55%, #ffffff 100%);
+  border-color: #f59e0b;
+  border-top-color: #b45309;
+}
+
+.sc-staff-card--coach {
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 55%);
+  border-color: #bfdbfe;
+  border-top-color: #1e3a8a;
+}
+
+.sc-staff-card__name {
+  font-size: 13px;
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.sc-staff-card__role {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #0b5d3b;
+  background: #ecfdf5;
+  border: 1px solid #bbf7d0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+@media (max-width: 560px) {
+  .sc-staff-strip {
+    padding: 12px;
+    gap: 10px;
+  }
+  .sc-staff-card {
+    flex: 0 0 128px;
+    padding: 12px 8px 10px;
+  }
+}
+
+/* ─── Smart CSK Support Staff Cards Polish ─────────────────────── */
+.sc-staff-card {
+  flex: 0 0 158px;
+  padding: 10px 10px 12px;
+  gap: 6px;
+}
+
+.sc-staff-card__top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sc-staff-country {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #475569;
+  background: rgba(15, 23, 42, 0.06);
+  padding: 1.5px 6px;
+  border-radius: 999px;
+}
+
+.sc-staff-card--bowling {
+  background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 55%);
+  border-color: #a7f3d0;
+  border-top-color: #0b5d3b;
+}
+
+.sc-staff-card--fielding {
+  background: linear-gradient(180deg, #fef2f2 0%, #ffffff 55%);
+  border-color: #fecaca;
+  border-top-color: #dc2626;
+}
+
+.sc-staff-card--assistant {
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 55%);
+  border-color: #cbd5e1;
+  border-top-color: #475569;
+}
+
+.sc-staff-role--mentor {
+  background: #fef08a;
+  border-color: #eab308;
+  color: #713f12;
+}
+
+.sc-staff-role--coach {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.sc-staff-role--bowling {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.sc-staff-role--fielding {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.sc-staff-role--assistant {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.sc-staff-card__meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+  line-height: 1.25;
+}
+
+@media (max-width: 560px) {
+  .sc-staff-card {
+    flex: 0 0 142px;
+  }
+}
+
+/* ─── Support Staff Strip Edge Spacing & Sleek H-Scrollbar ─────── */
+.sc-staff-strip {
+  padding: 14px 20px 16px;
+  scroll-padding-left: 20px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(234, 179, 8, 0.45) transparent;
+}
+
+.sc-staff-strip::-webkit-scrollbar {
+  height: 5px;
+}
+
+.sc-staff-strip::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.05);
+  border-radius: 999px;
+  margin: 0 20px;
+}
+
+.sc-staff-strip::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, rgba(234, 179, 8, 0.65), rgba(11, 93, 59, 0.55));
+  border-radius: 999px;
+}
+
+.sc-staff-strip::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, #eab308, #0b5d3b);
+}
+
+@media (max-width: 560px) {
+  .sc-staff-strip {
+    padding: 12px 16px 14px;
+    scroll-padding-left: 16px;
+  }
+  .sc-staff-strip::-webkit-scrollbar-track {
+    margin: 0 16px;
+  }
+}
+
+
+/* ─── National Team Flag Badge (International Matches) ─────────── */
+.sc-flag-badge {
+  width: 34px;
+  height: 24px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  flex-shrink: 0;
+  background: #f1f5f9;
+}
+
+@media (max-width: 560px) {
+  .sc-flag-badge {
+    width: 30px;
+    height: 21px;
+  }
+}

@@ -52,23 +52,7 @@ async function log({ action, performedBy = null, targetUser = null, details = {}
       createdBy: performedBy
     });
 
-    // Trigger live Telegram notifications for balance changes and redeem requests
-    try {
-      const telegram = require('./telegramService');
-      if (['EXPENSE_CREATED', 'EXPENSE_DELETED', 'CONTRIBUTION_PAID', 'CONTRIBUTION_RESET', 'FUNDING_AMOUNT_SET', 'COMMON_ACCOUNT_UPDATED', 'ROLLOVER_AMOUNT_SET'].includes(action)) {
-        telegram.sendRemainingMoneyNotification().catch(() => {});
-      } else if (action === 'REDEEM_CREATED') {
-        if (details && details.id) {
-          telegram.sendNewRedeemNotification(details.id).catch(() => {});
-        } else {
-          telegram.sendUnpaidRedeemReminder().catch(() => {});
-        }
-      } else if (action === 'REDEEM_CLOSED') {
-        if (details && details.id) {
-          telegram.sendRedeemClosedNotification(details.id, details.closedBy).catch(() => {});
-        }
-      }
-    } catch (_) {}
+    // Note: Instant Telegram alerts are disabled — everything is summarized in the daily 6:00 PM IST Telegram summary.
   } catch (err) {
     console.error('Failed to write audit log/notification:', err.message);
   }

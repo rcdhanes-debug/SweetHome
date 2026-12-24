@@ -58,53 +58,21 @@ function startReminderJobs() {
   );
   console.log(`[cron] Reminder checks scheduled: daily 08:00 & 20:00 (${HOUSEHOLD_TZ}).`);
 
-  // Daily 9:00 PM (21:00 IST) Telegram alert for Tomorrow's Chores schedule
+  // Daily 6:00 PM (18:00 IST) Consolidated Telegram Summary (everything in one message)
   cron.schedule(
-    '0 21 * * *',
+    '0 18 * * *',
     async () => {
-      console.log('[cron] 9:00 PM Tomorrow Chores Telegram alert triggered.');
+      console.log('[cron] 6:00 PM Daily Telegram Summary triggered.');
       try {
         const telegram = require('../services/telegramService');
-        await telegram.sendTomorrowChoresNotification();
+        await telegram.sendDailySummaryNotification();
       } catch (err) {
-        console.error('[cron] Tomorrow Chores Telegram alert failed:', err.message);
+        console.error('[cron] Daily Telegram Summary failed:', err.message);
       }
     },
     { timezone: HOUSEHOLD_TZ }
   );
-  console.log(`[cron] Telegram 9:00 PM Tomorrow's Chores scheduled: daily 21:00 (${HOUSEHOLD_TZ}).`);
-
-  // Daily 8:00 PM (20:00 IST) Telegram alert for Unpaid Redeem Requests (messaging Ashwin politely)
-  cron.schedule(
-    '0 20 * * *',
-    async () => {
-      console.log('[cron] 8:00 PM Unpaid Redeem Telegram alert triggered.');
-      try {
-        const telegram = require('../services/telegramService');
-        await telegram.sendUnpaidRedeemReminder();
-      } catch (err) {
-        console.error('[cron] Unpaid Redeem Telegram alert failed:', err.message);
-      }
-    },
-    { timezone: HOUSEHOLD_TZ }
-  );
-  console.log(`[cron] Telegram 8:00 PM Unpaid Redeem alert scheduled: daily 20:00 (${HOUSEHOLD_TZ}).`);
-
-  // Every 2 days at 10:00 AM IST Telegram alert for Remaining Money / Available Balance
-  cron.schedule(
-    '0 10 */2 * *',
-    async () => {
-      console.log('[cron] 2-day Remaining Money Telegram alert triggered.');
-      try {
-        const telegram = require('../services/telegramService');
-        await telegram.sendRemainingMoneyNotification();
-      } catch (err) {
-        console.error('[cron] Remaining Money Telegram alert failed:', err.message);
-      }
-    },
-    { timezone: HOUSEHOLD_TZ }
-  );
-  console.log(`[cron] Telegram 2-day Remaining Money update scheduled: 10:00 AM every 2 days (${HOUSEHOLD_TZ}).`);
+  console.log(`[cron] Telegram Daily Summary scheduled: daily 18:00 (${HOUSEHOLD_TZ}).`);
 
   // --- Web Push Notifications ---
 

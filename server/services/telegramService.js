@@ -281,11 +281,133 @@ async function sendContributionPaidNotification({ memberName, amount, monthLabel
   }
 }
 
+async function sendDailySummaryNotification() {
+  const fundingService = require('./fundingService');
+  const choreService = require('./choreService');
+  const BankBalance = require('../models/BankBalance');
+  const Redeem = require('../models/Redeem');
+  const AuditLog = require('../models/AuditLog');
+  const Event = require('../models/Event');
+  const { TIMEZONE } = require('../config');
+  const { istParts } = require('../utils/time');
+
+  const tz = TIMEZONE || 'Asia/Kolkata';
+  const now = new Date();
+  const p = istParts(now);
+
+  // Today 00:00 IST in UTC (IST is UTC+05:30)
+  const startOfTodayIst = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), 0, 0, 0) - 5.5 * 3600000);
+  const todayLabel = new Intl.DateTimeFormat('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: tz
+  }).format(now);
+
+  const [summary, bankDoc, openRedeems, todayLogs, tomorrowData, tomorrowEvs] = await Promise.all([
+    fundingService.getCurrentSummary(),
+    BankBalance.findOne().sort({ updatedAt: -1 }),
+    Redeem.find({ closed: false }).populate('createdBy', 'name'),
+    AuditLog.find({ timestamp: { $gte: startOfTodayIst } })
+      .sort({ timestamp: -1 })
+      .populate('performedBy', 'name')
+      .limit(20),
+    (async () => {
+      const tDate = new Date(now.getTime() + 86400000);
+      const tWeekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: tz }).format(tDate);
+      const dayData = await choreService.getDay(tWeekday);
+      return { tWeekday, dayData };
+    })(),
+    (async () => {
+      const tUtc = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) + 86400000);
+      const tEnd = new Date(tUtc.getTime() + 86400000);
+      return Event.find({ date: { $gte: tUtc, $lt: tEnd } });
+    })()
+  ]);
+
+  const lines = [];
+  lines.push(`📋 <b>Sweet Home — Daily 6 PM Summary</b>`);
+  lines.push(`📅 <b>${escapeHtml(todayLabel)}</b>`);
+
+  // 1. Financial Health
+  const hasRealBank = bankDoc && (bankDoc.balance > 0 || (bankDoc.lastSyncStatus && bankDoc.lastSyncStatus !== 'IDLE'));
+  const bankAmount = hasRealBank ? bankDoc.balance : summary.balance;
+  const totalMembers = summary.payments.length || 0;
+  const pendingNote = summary.partialCount > 0
+    ? `${summary.pendingCount} unpaid, ${summary.partialCount} partial`
+    : (summary.pendingCount > 0 ? `${summary.pendingCount} pending` : 'All paid 🎉');
+
+  lines.push('');
+  lines.push(`💰 <b>Finances (${escapeHtml(summary.monthLabel)})</b>`);
+  lines.push(`• Bank Balance: <b>₹${Number(bankAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>`);
+  lines.push(`• Collected: ₹${Number(summary.totalCollected || 0).toLocaleString('en-IN')} (${summary.paidCount}/${totalMembers} • ${escapeHtml(pendingNote)})`);
+  lines.push(`• Spent: ₹${Number(summary.totalSpent || 0).toLocaleString('en-IN')}`);
+
+  // 2. Today's Activity Digest
+  lines.push('');
+  lines.push(`📝 <b>Today's Activity (${todayLogs.length})</b>`);
+  if (todayLogs.length === 0) {
+    lines.push(`• <i>No new expenses, payments, or updates recorded today.</i>`);
+  } else {
+    for (const log of todayLogs.slice(0, 8)) {
+      const actor = escapeHtml(log.performedBy?.name || 'Someone');
+      const d = log.details || {};
+      const act = String(log.action || '').replace(/_/g, ' ').toLowerCase();
+      const extra = [
+        d.amount ? `₹${Number(d.amount).toLocaleString('en-IN')}` : '',
+        d.category ? escapeHtml(d.category) : '',
+        d.note ? escapeHtml(d.note) : ''
+      ].filter(Boolean).join(' • ');
+      lines.push(`• <b>${actor}</b>: ${escapeHtml(act)}${extra ? ` (${extra})` : ''}`);
+    }
+    if (todayLogs.length > 8) {
+      lines.push(`• <i>+${todayLogs.length - 8} more action(s) in the app.</i>`);
+    }
+  }
+
+  // 3. Pending Reimbursements
+  if (openRedeems.length > 0) {
+    const totalPending = openRedeems.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    lines.push('');
+    lines.push(`🤝 <b>Pending Redeems (${openRedeems.length} • ₹${totalPending.toLocaleString('en-IN')})</b>`);
+    for (const r of openRedeems.slice(0, 6)) {
+      const name = escapeHtml(r.createdBy?.name || 'Housemate');
+      lines.push(`• ${name}: <b>₹${Number(r.amount || 0).toLocaleString('en-IN')}</b>${r.note ? ` <i>(${escapeHtml(r.note)})</i>` : ''}`);
+    }
+  }
+
+  // 4. Tomorrow's Chores
+  if (tomorrowData?.dayData) {
+    const dd = tomorrowData.dayData;
+    const morning = dd.morningCooking?.map((u) => escapeHtml(u.name)).join(' &amp; ') || 'None';
+    const night = dd.nightCooking?.length ? dd.nightCooking.map((u) => escapeHtml(u.name)).join(' &amp; ') : '';
+    const cleaning = dd.cleaning?.map((u) => escapeHtml(u.name)).join(', ') || 'None';
+    lines.push('');
+    lines.push(`🧹 <b>Tomorrow's Duties (${escapeHtml(tomorrowData.tWeekday)})</b>`);
+    lines.push(`• Morning Cooking: <b>${morning}</b>${dd.morningFood ? ` <i>(${escapeHtml(dd.morningFood)})</i>` : ''}`);
+    if (night) lines.push(`• Night Cooking: <b>${night}</b>${dd.nightFood ? ` <i>(${escapeHtml(dd.nightFood)})</i>` : ''}`);
+    lines.push(`• Cleaning: <b>${cleaning}</b>`);
+  }
+
+  // 5. Tomorrow's Events
+  if (tomorrowEvs.length > 0) {
+    lines.push('');
+    lines.push(`🎉 <b>Tomorrow's Events</b>`);
+    for (const ev of tomorrowEvs) {
+      lines.push(`• <b>${escapeHtml(ev.title)}</b>${ev.time ? ` (${escapeHtml(ev.time)})` : ''}`);
+    }
+  }
+
+  return sendTelegramMessage(lines.join('\n'));
+}
+
 module.exports = {
   getTelegramConfig,
   updateTelegramConfig,
   sendTelegramMessage,
   sendTestMessage,
+  sendDailySummaryNotification,
   sendTomorrowChoresNotification,
   sendRemainingMoneyNotification,
   sendNewRedeemNotification,

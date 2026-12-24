@@ -76,13 +76,13 @@ function createFlake(w, h, scatterY = false) {
     depth,
     isCrystal,
     variant: Math.random() < 0.5 ? 0 : 1,
-    speedY: 0.45 + depth * 1.05 + Math.random() * 0.2,
-    swayAmp: 0.3 + depth * 0.65,
+    speedY: 0.3 + depth * 0.65 + Math.random() * 0.15,
+    swayAmp: 0.25 + depth * 0.45,
     swayFreq: 0.008 + Math.random() * 0.01,
     phase: Math.random() * Math.PI * 2,
     rotation: Math.random() * Math.PI * 2,
-    rotSpeed: (Math.random() - 0.5) * 0.018,
-    opacity: isCrystal ? 0.16 + depth * 0.28 : 0.12 + depth * 0.2
+    rotSpeed: (Math.random() - 0.5) * 0.012,
+    opacity: isCrystal ? 0.1 + depth * 0.16 : 0.08 + depth * 0.12
   };
 }
 
@@ -120,7 +120,7 @@ export default function Snowfall() {
     resize();
 
     const sprites = [createCrystalSprite(0), createCrystalSprite(1)];
-    const flakeCount = width <= 640 ? 24 : 44;
+    const flakeCount = width <= 640 ? 10 : 18;
     const flakes = Array.from({ length: flakeCount }, () => createFlake(width, height, true));
 
     let rafId = null;
