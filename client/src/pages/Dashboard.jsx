@@ -316,11 +316,23 @@ export default function Dashboard() {
             </div>
 
             <div className="dash-card__footer">
-              <span className="dash-stat__label" style={{ fontWeight: 600, color: '#e2e8f0' }}>
-                <CountUp value={funding.paidCount} />/{funding.paidCount + funding.pendingCount} paid
+              <span className="dash-stat__label" style={{ fontWeight: 500, color: '#a1a1aa' }}>
+                <strong style={{ color: '#fafafa', fontWeight: 700 }}>
+                  <CountUp value={funding.paidCount} />/{funding.paidCount + funding.pendingCount}
+                </strong>{' '}
+                paid
+                {funding.totalCollected < funding.targetAmount && (
+                  <span style={{ color: '#71717a' }}>
+                    {' '}• {formatCurrency(funding.targetAmount - funding.totalCollected)} left
+                  </span>
+                )}
               </span>
-              <span className={`dash-status-pill ${funding.paidCount === funding.payments.length && funding.pendingCount === 0 && funding.partialCount === 0 ? 'dash-status-pill--success' : (deadline.passed ? 'dash-status-pill--danger' : '')}`}>
-                {funding.paidCount === funding.payments.length && funding.pendingCount === 0 && funding.partialCount === 0 ? '🎉 All paid' : deadline.text}
+              <span className={`dash-status-pill ${funding.totalCollected >= funding.targetAmount ? 'dash-status-pill--success' : funding.partialCount > 0 && funding.pendingCount === 0 ? 'dash-status-pill--warn' : (deadline.passed ? 'dash-status-pill--danger' : '')}`}>
+                {funding.totalCollected >= funding.targetAmount || (funding.paidCount === funding.payments.length && funding.pendingCount === 0 && funding.partialCount === 0)
+                  ? '✓ Target met'
+                  : funding.partialCount > 0 && funding.pendingCount === 0
+                  ? `${funding.partialCount} partial`
+                  : deadline.text}
               </span>
             </div>
           </section>

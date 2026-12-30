@@ -1,5 +1,5 @@
-const CACHE_TTL_MS = 25 * 1000;
-const SCORECARD_TTL_MS = 15 * 1000;
+const CACHE_TTL_MS = 8 * 1000;
+const SCORECARD_TTL_MS = 6 * 1000;
 
 function getCricApiKey() {
   if (process.env.CRICAPI_KEY) return String(process.env.CRICAPI_KEY).trim();
@@ -10,7 +10,9 @@ function getCricApiKey() {
 }
 
 let feedCache = { ts: 0, payload: null };
+let feedInFlight = null;
 const scorecardCache = new Map();
+const scorecardInFlight = new Map();
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -153,6 +155,46 @@ function convertGmtToIst(text) {
   });
 }
 
+function getIndiaPriority(m) {
+  const names = [
+    m?.teamA?.name,
+    m?.teamB?.name,
+    m?.teamA?.shortName,
+    m?.teamB?.shortName
+  ]
+    .filter(Boolean)
+    .map((s) => String(s).toLowerCase());
+  const series = String(m?.seriesName || '').toLowerCase();
+
+  const hasIndiaTeam = names.some(
+    (n) => /\bindia\b/.test(n) || /^ind(-?[awu]\d*)?$/.test(n)
+  );
+  if (hasIndiaTeam) return 0;
+
+  const isIndianLeagueOrDomestic =
+    /\b(ipl|wpl|indian premier|women'?s premier|ranji|vijay hazare|syed mushtaq|duleep|irani|deodhar)\b/.test(series) ||
+    names.some((n) =>
+      /\b(chennai super kings|mumbai indians|royal challengers|kolkata knight|delhi capitals|sunrisers hyderabad|rajasthan royals|punjab kings|lucknow super giants|gujarat titans|csk|rcb|kkr|srh|dc|rr|pbks|lsg|gt)\b/.test(n)
+    );
+  if (isIndianLeagueOrDomestic) return 1;
+
+  return 2;
+}
+
+function compareMatches(a, b, priority) {
+  const pDiff = (priority[a.stateKind] ?? 3) - (priority[b.stateKind] ?? 3);
+  if (pDiff !== 0) return pDiff;
+  const indDiff = getIndiaPriority(a) - getIndiaPriority(b);
+  if (indDiff !== 0) return indDiff;
+  const tA = a.startTime ? Date.parse(a.startTime) : 0;
+  const tB = b.startTime ? Date.parse(b.startTime) : 0;
+  if (a.stateKind === 'upcoming') {
+    if (tA && tB) return tA - tB;
+    return (tB ? 1 : 0) - (tA ? 1 : 0);
+  }
+  return tB - tA;
+}
+
 function normalizeState(state = '') {
   const s = String(state).toLowerCase();
   if (s.includes('progress') || s.includes('live') || s.includes('break') || s.includes('lunch') || s.includes('tea') || s.includes('stumps') || s.includes('rain') || s.includes('delay') || s.includes('toss')) {
@@ -242,7 +284,7 @@ async function fetchFromCricbuzz() {
   if (matches.length === 0) throw new Error('Cricbuzz returned 0 matches');
 
   const priority = { live: 0, upcoming: 1, completed: 2 };
-  matches.sort((a, b) => (priority[a.stateKind] ?? 3) - (priority[b.stateKind] ?? 3));
+  matches.sort((a, b) => compareMatches(a, b, priority));
 
   return {
     source: 'Cricbuzz Live',
@@ -318,7 +360,8 @@ async function fetchFromCricApi(apiKey) {
     };
   });
 
-  matches.sort((a, b) => Number(b.isLive) - Number(a.isLive));
+  const priority = { live: 0, upcoming: 1, completed: 2 };
+  matches.sort((a, b) => compareMatches(a, b, priority));
   return {
     source: 'CricketData.org',
     provider: 'cricapi',
@@ -403,12 +446,8 @@ async function fetchFromEspnRss() {
 }
 
 // ─── Public: Multi-API Fallback Chain ───────────────────────────────
-async function getLiveScores({ force = false, prefer = 'auto' } = {}) {
+async function refreshLiveScores(prefer = 'auto') {
   const now = Date.now();
-  if (!force && prefer === 'auto' && feedCache.payload && now - feedCache.ts < CACHE_TTL_MS) {
-    return { ...feedCache.payload, cached: true };
-  }
-
   const cricApiKey = getCricApiKey();
   const providers = [
     { key: 'cricbuzz', label: 'Cricbuzz Live', fn: fetchFromCricbuzz },
@@ -485,6 +524,39 @@ async function getLiveScores({ force = false, prefer = 'auto' } = {}) {
   return { ...payload, cached: false };
 }
 
+async function getLiveScores({ force = false, prefer = 'auto' } = {}) {
+  const now = Date.now();
+  const isFresh = feedCache.payload && now - feedCache.ts < CACHE_TTL_MS;
+  if (!force && prefer === 'auto' && isFresh) {
+    return { ...feedCache.payload, cached: true };
+  }
+
+  // Stale-while-revalidate: serve cached feed immediately while refreshing in background
+  if (!force && prefer === 'auto' && feedCache.payload) {
+    if (!feedInFlight) {
+      feedInFlight = refreshLiveScores('auto')
+        .catch(() => {})
+        .finally(() => {
+          feedInFlight = null;
+        });
+    }
+    return { ...feedCache.payload, cached: true, stale: true };
+  }
+
+  if (prefer === 'auto' && feedInFlight) {
+    return feedInFlight;
+  }
+
+  const job = refreshLiveScores(prefer);
+  if (prefer === 'auto') {
+    feedInFlight = job.finally(() => {
+      feedInFlight = null;
+    });
+    return feedInFlight;
+  }
+  return job;
+}
+
 // ─── Full In-App Scorecard (from Cricbuzz) ──────────────────────────
 async function getMatchScorecard(matchId) {
   const safeId = String(matchId || '').replace(/[^0-9]/g, '');
@@ -495,7 +567,11 @@ async function getMatchScorecard(matchId) {
   if (cached && now - cached.ts < SCORECARD_TTL_MS) {
     return { ...cached.payload, cached: true };
   }
+  if (scorecardInFlight.has(safeId)) {
+    return scorecardInFlight.get(safeId);
+  }
 
+  const job = (async () => {
   const url = `https://www.cricbuzz.com/live-cricket-scorecard/${safeId}/match`;
   const res = await fetch(url, {
     headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
@@ -609,10 +685,20 @@ async function getMatchScorecard(matchId) {
 
   scorecardCache.set(safeId, { ts: now, payload });
   return { ...payload, cached: false };
+  })();
+
+  scorecardInFlight.set(safeId, job);
+  try {
+    return await job;
+  } finally {
+    scorecardInFlight.delete(safeId);
+  }
 }
 
 // ─── CSK FOCUS (Chennai Super Kings — teamId 58) ────────────────────
 let cskCache = { ts: 0, payload: null };
+let cskInFlight = null;
+let domesticInFlight = null;
 const CSK_CACHE_TTL_MS = 3 * 60 * 1000;
 const PLAYER_CACHE_TTL_MS = 15 * 60 * 1000;
 const playerCache = new Map();
@@ -1148,12 +1234,51 @@ function mergeFormLists(primary = [], domestic = []) {
     .map(({ _ts, ...rest }) => rest);
 }
 
-async function getCskFocus({ force = false } = {}) {
-  const now = Date.now();
-  if (!force && cskCache.payload && now - cskCache.ts < CSK_CACHE_TTL_MS) {
-    return { ...cskCache.payload, cached: true };
-  }
+function applyDomesticFormToCskPayload(payload, dom) {
+  if (!payload || !dom) return payload;
+  const players = (payload.players || []).map((pl) => {
+    const key = pl.name.toLowerCase();
+    return {
+      ...pl,
+      recentBatting: mergeFormLists(pl.recentBatting, dom.bat.get(key) || []),
+      recentBowling: mergeFormLists(pl.recentBowling, dom.bowl.get(key) || [])
+    };
+  });
+  players.sort((a, b) => {
+    if (a.isPlayingNow !== b.isPlayingNow) return Number(b.isPlayingNow) - Number(a.isPlayingNow);
+    const aHas = (a.recentBatting?.length || 0) + (a.recentBowling?.length || 0);
+    const bHas = (b.recentBatting?.length || 0) + (b.recentBowling?.length || 0);
+    return Number(bHas > 0) - Number(aHas > 0);
+  });
+  return {
+    ...payload,
+    players,
+    enrichmentStatus: 'ready',
+    updatedAt: new Date().toISOString()
+  };
+}
 
+function triggerBackgroundDomesticEnrichment(squadNameSet) {
+  if (domesticInFlight) return domesticInFlight;
+  domesticInFlight = fetchDomesticFormForSquad(squadNameSet)
+    .then((dom) => {
+      if (cskCache.payload) {
+        cskCache = {
+          ts: Date.now(),
+          payload: applyDomesticFormToCskPayload(cskCache.payload, dom)
+        };
+      }
+      return dom;
+    })
+    .catch(() => null)
+    .finally(() => {
+      domesticInFlight = null;
+    });
+  return domesticInFlight;
+}
+
+async function refreshCskFocus() {
+  const now = Date.now();
   const [liveRes, recentRes, upcomingRes, squadRes] = await Promise.allSettled([
     getLiveScores({ force: false }),
     fetchCskMatches('results'),
@@ -1170,12 +1295,11 @@ async function getCskFocus({ force = false } = {}) {
   const currentMatch = liveCskMatches[0] || recentMatches[0] || null;
   const form = recentMatches.slice(0, 6);
 
-  // Build map of CSK players currently playing in ANY live match right now (Domestic / Intl / League)
+  // Build map of CSK players currently playing in ANY live match right now (cap at 15 to keep first load fast)
   const squadNameSet = new Set(squad.map((p) => p.name.toLowerCase()));
   const livePlayerMap = new Map();
 
-  // Check ALL live scorecards (up to 30) so no CSK player playing in any domestic/intl match is missed
-  const liveWithSc = allLiveMatches.filter((m) => m.isLive && m.hasScorecard).slice(0, 30);
+  const liveWithSc = allLiveMatches.filter((m) => m.isLive && m.hasScorecard).slice(0, 15);
   const liveCards = await Promise.allSettled(
     liveWithSc.map(async (m) => ({ match: m, sc: await getMatchScorecard(m.id) }))
   );
@@ -1214,10 +1338,11 @@ async function getCskFocus({ force = false } = {}) {
     }
   }
 
-  // Enrich every CSK squad player with recent Domestic (SMAT/VHT/Ranji) + International + IPL form
-  const domesticForm = await fetchDomesticFormForSquad(squadNameSet);
+  // Never block first CSK load on 100+ domestic scorecard scrapes; use cache if warm, else enrich in background
+  const hasWarmDomestic = domesticFormCache.ts && Date.now() - domesticFormCache.ts < DOMESTIC_CACHE_TTL_MS;
+  const domesticForm = hasWarmDomestic ? domesticFormCache : { bat: new Map(), bowl: new Map() };
 
-  const enrichedPlayers = await mapInBatches(squad, 6, async (pl) => {
+  const enrichedPlayers = await mapInBatches(squad, 8, async (pl) => {
     const profile = await fetchPlayerProfile(pl);
     const key = pl.name.toLowerCase();
     const liveEntry = livePlayerMap.get(key) || null;
@@ -1264,6 +1389,7 @@ async function getCskFocus({ force = false } = {}) {
       tagline: 'Whistle Podu • Yellow Army'
     },
     updatedAt: new Date().toISOString(),
+    enrichmentStatus: hasWarmDomestic ? 'ready' : 'warming',
     isCurrentlyLive: liveCskMatches.length > 0,
     playingNowCount: enrichedPlayers.filter((p) => p.isPlayingNow).length,
     currentMatch,
@@ -1273,7 +1399,41 @@ async function getCskFocus({ force = false } = {}) {
   };
 
   cskCache = { ts: now, payload };
+
+  if (!hasWarmDomestic) {
+    triggerBackgroundDomesticEnrichment(squadNameSet);
+  }
+
   return { ...payload, cached: false };
+}
+
+async function getCskFocus({ force = false } = {}) {
+  const now = Date.now();
+  const isFresh = cskCache.payload && now - cskCache.ts < CSK_CACHE_TTL_MS;
+  if (!force && isFresh) {
+    return { ...cskCache.payload, cached: true };
+  }
+
+  // Stale-while-revalidate: serve cached CSK data immediately while refreshing in background
+  if (!force && cskCache.payload) {
+    if (!cskInFlight) {
+      cskInFlight = refreshCskFocus()
+        .catch(() => {})
+        .finally(() => {
+          cskInFlight = null;
+        });
+    }
+    return { ...cskCache.payload, cached: true, stale: true };
+  }
+
+  if (cskInFlight) {
+    return cskInFlight;
+  }
+
+  cskInFlight = refreshCskFocus().finally(() => {
+    cskInFlight = null;
+  });
+  return cskInFlight;
 }
 
 module.exports = { getLiveScores, getMatchScorecard, getCskFocus };

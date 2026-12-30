@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   RefreshCw,
@@ -24,7 +25,148 @@ import {
 import { analyzePlayerForm } from '../utils/playerForm';
 import '../styles/scorecard.css';
 
-const CATEGORY_FILTERS = ['All', 'Live', 'International', 'League', 'Domestic', 'Women'];
+const STATUS_FILTERS = ['All', 'Live', 'Upcoming', 'Past'];
+const TYPE_FILTERS = ['All', 'International', 'League', 'Domestic', 'Women'];
+const MATCHES_BATCH_SIZE = 10;
+const PLAYERS_BATCH_SIZE = 8;
+
+function formatMatchDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short'
+  }) + ' • ' + d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
+function getIstDateKey(iso) {
+  if (!iso) return 'tbc';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'tbc';
+  // en-CA yields YYYY-MM-DD reliably
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function getRelativeDayLabel(dateKey) {
+  if (!dateKey || dateKey === 'tbc') return null;
+  const now = new Date();
+  const todayKey = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const yesterday = new Date(now.getTime() - 86400000);
+  const tomorrow = new Date(now.getTime() + 86400000);
+  const yesterdayKey = yesterday.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const tomorrowKey = tomorrow.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  if (dateKey === todayKey) return 'Today';
+  if (dateKey === tomorrowKey) return 'Tomorrow';
+  if (dateKey === yesterdayKey) return 'Yesterday';
+  return null;
+}
+
+function formatDateHeader(dateKey) {
+  if (!dateKey || dateKey === 'tbc') return 'Date TBC';
+  const d = new Date(`${dateKey}T12:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return dateKey;
+  const pretty = d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short'
+  });
+  const rel = getRelativeDayLabel(dateKey);
+  return rel ? `${rel.toUpperCase()} • ${pretty}` : pretty;
+}
+
+function formatShortDatePill(dateKey) {
+  if (!dateKey || dateKey === 'tbc') return 'TBC';
+  const rel = getRelativeDayLabel(dateKey);
+  if (rel) return rel;
+  const d = new Date(`${dateKey}T12:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return dateKey;
+  return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short'
+  });
+}
+
+function formatStartTimeOnly(iso) {
+  if (!iso) return 'TBC';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'TBC';
+  return `${d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  })} IST`;
+}
+
+function detectWinnerTeam(m) {
+  if (!m || m.stateKind !== 'completed') return null;
+  const st = String(m.status || '').toLowerCase();
+  if (!st.includes('won')) return null;
+  const idx = st.indexOf('won');
+  const prefix = st.slice(0, idx).trim();
+  if (!prefix) return null;
+  const aName = String(m.teamA?.name || '').toLowerCase();
+  const aShort = String(m.teamA?.shortName || '').toLowerCase();
+  const bName = String(m.teamB?.name || '').toLowerCase();
+  const bShort = String(m.teamB?.shortName || '').toLowerCase();
+  if ((aName && prefix.includes(aName)) || (aShort && prefix === aShort)) return 'A';
+  if ((bName && prefix.includes(bName)) || (bShort && prefix === bShort)) return 'B';
+  return null;
+}
+
+function getIndiaPriority(m) {
+  const names = [
+    m?.teamA?.name,
+    m?.teamB?.name,
+    m?.teamA?.shortName,
+    m?.teamB?.shortName
+  ]
+    .filter(Boolean)
+    .map((s) => String(s).toLowerCase());
+  const series = String(m?.seriesName || '').toLowerCase();
+
+  const hasIndiaTeam = names.some(
+    (n) => /\bindia\b/.test(n) || /^ind(-?[awu]\d*)?$/.test(n)
+  );
+  if (hasIndiaTeam) return 0;
+
+  const isIndianLeagueOrDomestic =
+    /\b(ipl|wpl|indian premier|women'?s premier|ranji|vijay hazare|syed mushtaq|duleep|irani|deodhar)\b/.test(series) ||
+    names.some((n) =>
+      /\b(chennai super kings|mumbai indians|royal challengers|kolkata knight|delhi capitals|sunrisers hyderabad|rajasthan royals|punjab kings|lucknow super giants|gujarat titans|csk|rcb|kkr|srh|dc|rr|pbks|lsg|gt)\b/.test(n)
+    );
+  if (isIndianLeagueOrDomestic) return 1;
+
+  return 2;
+}
+
+function sortMatchesByDate(list, filter = 'All') {
+  const priority = { live: 0, upcoming: 1, completed: 2 };
+  return [...list].sort((a, b) => {
+    if (filter === 'All' || !['Live', 'Upcoming', 'Past'].includes(filter)) {
+      const pDiff = (priority[a.stateKind] ?? 3) - (priority[b.stateKind] ?? 3);
+      if (pDiff !== 0) return pDiff;
+    }
+    const indDiff = getIndiaPriority(a) - getIndiaPriority(b);
+    if (indDiff !== 0) return indDiff;
+    const tA = a.startTime ? Date.parse(a.startTime) : 0;
+    const tB = b.startTime ? Date.parse(b.startTime) : 0;
+    if (a.stateKind === 'upcoming' && b.stateKind === 'upcoming') {
+      if (tA && tB) return tA - tB;
+      return (tB ? 1 : 0) - (tA ? 1 : 0);
+    }
+    return tB - tA;
+  });
+}
 
 const CSK_SUPPORT_STAFF = [
   {
@@ -156,6 +298,7 @@ function TeamBadge({ name, shortName, alt = false }) {
         alt={name}
         className="sc-flag-badge"
         loading="lazy"
+        decoding="async"
         onError={() => setFailed(true)}
       />
     );
@@ -196,6 +339,7 @@ function PlayerCartoonAvatar({ name, photoUrl, isLive }) {
           alt={name}
           className={`sc-avatar ${isLive ? 'sc-avatar--live' : ''}`}
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
         />
@@ -207,8 +351,347 @@ function PlayerCartoonAvatar({ name, photoUrl, isLive }) {
   );
 }
 
+const LiveMatchCard = memo(function LiveMatchCard({ match: m, cskNames, onOpen, hideSeries = false }) {
+  const isUpcoming = m.stateKind === 'upcoming';
+  const isCompleted = m.stateKind === 'completed';
+  const winner = detectWinnerTeam(m);
+  const startTimeLabel = formatStartTimeOnly(m.startTime);
+  const dateLabel = formatMatchDateTime(m.startTime);
+
+  return (
+    <article
+      className={`sc-card sc-card--${m.stateKind || 'upcoming'}`}
+      onClick={() => onOpen(m)}
+    >
+      <div className="sc-card__header">
+        <span className="sc-series">
+          {hideSeries
+            ? m.matchDesc || m.seriesName
+            : `${m.seriesName}${m.matchDesc ? ` • ${m.matchDesc}` : ''}`}
+        </span>
+        <div className="sc-badges">
+          {cskNames && (
+            <span className="sc-csk-mini-tag" title={`CSK: ${cskNames.join(', ')}`}>
+              CSK
+            </span>
+          )}
+          {m.matchFormat && <span className={fmtClass(m.matchFormat)}>{m.matchFormat}</span>}
+          {m.isLive ? (
+            <span className="sc-live-tag">
+              <span className="sc-dot sc-dot--live" /> Live
+            </span>
+          ) : isUpcoming ? (
+            <span className="sc-state-tag sc-state-tag--upcoming">{startTimeLabel}</span>
+          ) : (
+            <span className="sc-state-tag sc-state-tag--done">Result</span>
+          )}
+        </div>
+      </div>
+
+      <div className="sc-card__body">
+        {isUpcoming ? (
+          <div className="sc-upcoming-vs">
+            <div className="sc-upcoming-teams">
+              <div className="sc-team-left">
+                <TeamBadge name={m.teamA?.name} shortName={m.teamA?.shortName || 'T1'} />
+                <span className="sc-team-name">{m.teamA?.name}</span>
+              </div>
+              <span className="sc-vs-divider">vs</span>
+              <div className="sc-team-left">
+                <TeamBadge name={m.teamB?.name} shortName={m.teamB?.shortName || 'T2'} alt />
+                <span className="sc-team-name">{m.teamB?.name || 'TBC'}</span>
+              </div>
+            </div>
+            <div className="sc-upcoming-time-box">
+              <span className="sc-upcoming-time">{startTimeLabel}</span>
+              <span className="sc-upcoming-date">{dateLabel ? dateLabel.split('•')[0].trim() : 'Scheduled'}</span>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className={`sc-team-row ${winner === 'A' ? 'is-winner' : winner === 'B' ? 'is-loser' : ''}`}>
+              <div className="sc-team-left">
+                <TeamBadge name={m.teamA?.name} shortName={m.teamA?.shortName || 'T1'} />
+                <span className={`sc-team-name ${m.teamA?.batting ? 'is-batting' : ''}`}>
+                  {m.teamA?.name}
+                  {m.teamA?.batting && <span className="sc-bat-dot" />}
+                </span>
+              </div>
+              <div className="sc-team-score">
+                {m.teamA?.innings?.length ? (
+                  m.teamA.innings.map((inn, i) => (
+                    <span key={i} style={{ marginLeft: i ? 8 : 0 }}>
+                      <span className="sc-score-main">{inn.display}</span>
+                      {inn.oversText && <span className="sc-score-overs">({inn.oversText})</span>}
+                    </span>
+                  ))
+                ) : (
+                  <span className="sc-score-main" style={{ color: 'var(--sc-muted)' }}>
+                    {m.teamA?.score || '—'}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {m.teamB?.name && (
+              <div className={`sc-team-row ${winner === 'B' ? 'is-winner' : winner === 'A' ? 'is-loser' : ''}`}>
+                <div className="sc-team-left">
+                  <TeamBadge name={m.teamB?.name} shortName={m.teamB?.shortName || 'T2'} alt />
+                  <span className={`sc-team-name ${m.teamB?.batting ? 'is-batting' : ''}`}>
+                    {m.teamB?.name}
+                    {m.teamB?.batting && <span className="sc-bat-dot" />}
+                  </span>
+                </div>
+                <div className="sc-team-score">
+                  {m.teamB?.innings?.length ? (
+                    m.teamB.innings.map((inn, i) => (
+                      <span key={i} style={{ marginLeft: i ? 8 : 0 }}>
+                        <span className="sc-score-main">{inn.display}</span>
+                        {inn.oversText && <span className="sc-score-overs">({inn.oversText})</span>}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="sc-score-overs">{m.teamB?.score || 'Yet to bat'}</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <div
+          className={`sc-status-line ${
+            m.isLive ? 'sc-status-line--live' : isCompleted ? 'sc-status-line--done' : ''
+          }`}
+        >
+          {m.status}
+        </div>
+      </div>
+
+      <div className="sc-card__footer">
+        <span className="sc-venue">
+          <MapPin size={12} /> {m.venue || m.source}
+        </span>
+        <span className="sc-view-link">
+          {m.hasScorecard ? 'Scorecard' : 'Details'} <ChevronRight size={14} />
+        </span>
+      </div>
+    </article>
+  );
+});
+
+const CskPlayerRow = memo(function CskPlayerRow({ player: pl, onSelect, onOpenMatch }) {
+  const ipl = pl.iplStats || {};
+  const hasBat = pl.recentBatting?.length > 0;
+  const hasBowl = pl.recentBowling?.length > 0;
+  return (
+    <article
+      className={`sc-prow ${pl.isPlayingNow ? 'sc-prow--live' : ''}`}
+      onClick={() => onSelect(pl)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(pl);
+        }
+      }}
+    >
+      <PlayerCartoonAvatar
+        name={pl.name}
+        photoUrl={pl.photoUrl}
+        isLive={pl.isPlayingNow}
+      />
+
+      <div className="sc-prow__info">
+        <div className="sc-prow__title-line">
+          <h3 className="sc-prow__name">
+            {pl.name}
+            {pl.profileUrl && (
+              <a
+                href={pl.profileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open full Cricbuzz profile"
+                style={{ color: 'var(--sc-muted)', display: 'inline-flex' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <ExternalLink size={12} />
+              </a>
+            )}
+          </h3>
+          <span className={`sc-csk-role sc-csk-role--${pl.role}`}>
+            {roleLabel(pl.role)}
+          </span>
+          {pl.tag && (
+            <span
+              className={`sc-state-tag ${
+                pl.tag === 'Captain'
+                  ? 'sc-tag--captain'
+                  : pl.tag.startsWith('Auction') || pl.tag.startsWith('Traded')
+                  ? 'sc-tag--auction'
+                  : 'sc-tag--retained'
+              }`}
+            >
+              {pl.tag}
+            </span>
+          )}
+          {pl.isPlayingNow && (
+            <span className="sc-live-tag sc-live-tag--sm">
+              <span className="sc-dot sc-dot--live" /> LIVE
+            </span>
+          )}
+        </div>
+
+        {pl.isPlayingNow && pl.liveMatch && (
+          <div
+            className="sc-prow__live-strip"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenMatch(pl.liveMatch);
+            }}
+          >
+            <strong className="sc-live-strip-score">
+              {pl.liveMatch.bat ? pl.liveMatch.bat : ''}
+              {pl.liveMatch.bat && pl.liveMatch.bowl ? ' • ' : ''}
+              {pl.liveMatch.bowl ? pl.liveMatch.bowl : ''}
+              {!pl.liveMatch.bat && !pl.liveMatch.bowl ? (pl.liveMatch.yetToBat ? 'Yet to bat' : 'In XI') : ''}
+            </strong>
+            <span className="sc-prow__live-vs">
+              {pl.liveMatch.teamA?.shortName} vs {pl.liveMatch.teamB?.shortName}
+            </span>
+            <span className="sc-prow__live-series">{pl.liveMatch.seriesName}</span>
+            <ChevronRight size={13} />
+          </div>
+        )}
+
+        {pl.iplStats && (
+          <div className="sc-prow__ipl">
+            <span>IPL M: <strong>{ipl.matches}</strong></span>
+            <span>Runs: <strong>{ipl.runs}</strong></span>
+            <span>Avg: <strong>{ipl.avg}</strong></span>
+            <span>SR: <strong>{ipl.sr}</strong></span>
+            {Number(ipl.wickets) > 0 && (
+              <span>Wkts: <strong>{ipl.wickets}</strong></span>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="sc-prow__form">
+        <div className={`sc-mini-grid ${hasBat && hasBowl ? 'sc-mini-grid--2' : ''}`}>
+          {hasBat && (
+            <div className="sc-mini-form">
+              <div className="sc-mini-form__head">Recent Batting</div>
+              <div className="sc-mini-form__rows">
+                {pl.recentBatting.slice(0, 3).map((rb, idx) => (
+                  <button
+                    key={`rb-${pl.id}-${idx}`}
+                    type="button"
+                    className="sc-mini-row"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!rb.matchId) return;
+                      onOpenMatch({
+                        id: rb.matchId,
+                        hasScorecard: true,
+                        provider: 'cricbuzz',
+                        seriesName: `${rb.format} vs ${rb.opponent}`,
+                        matchFormat: rb.format,
+                        teamA: { name: pl.name, innings: [] },
+                        teamB: { name: rb.opponent, innings: [] },
+                        status: rb.date,
+                        link: rb.link
+                      });
+                    }}
+                  >
+                    <span className="sc-mini-row__score">{rb.score}</span>
+                    <span className="sc-mini-row__opp">vs {rb.opponent}</span>
+                    <span className="sc-mini-row__fmt">{rb.format}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {hasBowl && (
+            <div className="sc-mini-form sc-mini-form--bowl">
+              <div className="sc-mini-form__head">Recent Bowling</div>
+              <div className="sc-mini-form__rows">
+                {pl.recentBowling.slice(0, 3).map((rw, idx) => (
+                  <button
+                    key={`rw-${pl.id}-${idx}`}
+                    type="button"
+                    className="sc-mini-row"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!rw.matchId) return;
+                      onOpenMatch({
+                        id: rw.matchId,
+                        hasScorecard: true,
+                        provider: 'cricbuzz',
+                        seriesName: `${rw.format} vs ${rw.opponent}`,
+                        matchFormat: rw.format,
+                        teamA: { name: pl.name, innings: [] },
+                        teamB: { name: rw.opponent, innings: [] },
+                        status: rw.date,
+                        link: rw.link
+                      });
+                    }}
+                  >
+                    <span className="sc-mini-row__score sc-mini-row__score--bowl">{rw.figure}</span>
+                    <span className="sc-mini-row__opp">vs {rw.opponent}</span>
+                    <span className="sc-mini-row__fmt">{rw.format}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!hasBat && !hasBowl && !pl.isPlayingNow && (
+          <span style={{ fontSize: 12, color: 'var(--sc-muted)' }}>
+            No recent scores listed yet.
+          </span>
+        )}
+      </div>
+    </article>
+  );
+});
+
 export default function Scorecard() {
-  const [hubMode, setHubMode] = useState('world'); // 'world' | 'csk'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const urlTab = searchParams.get('tab') === 'csk' ? 'csk' : 'world';
+  const urlMatchId = searchParams.get('match') || '';
+  const urlPlayerId = searchParams.get('player') || '';
+
+  const [hubMode, setHubModeState] = useState(urlTab); // 'world' | 'csk'
+  const internalNavDepthRef = useRef(0);
+  const lastMatchObjRef = useRef(null);
+
+  // Sync hubMode when browser Back/Forward changes ?tab=
+  useEffect(() => {
+    setHubModeState(urlTab);
+  }, [urlTab]);
+
+  const setHubMode = useCallback((nextMode) => {
+    setHubModeState(nextMode);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', nextMode);
+      next.delete('match');
+      next.delete('player');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  // Progressive scroll-based batch rendering state
+  const [visibleMatchCount, setVisibleMatchCount] = useState(MATCHES_BATCH_SIZE);
+  const [visiblePlayerCount, setVisiblePlayerCount] = useState(PLAYERS_BATCH_SIZE);
+  const matchSentinelRef = useRef(null);
+  const playerSentinelRef = useRef(null);
 
   // Live API feed state
   const [liveFeed, setLiveFeed] = useState({
@@ -224,6 +707,8 @@ export default function Scorecard() {
   const [liveError, setLiveError] = useState('');
   const [liveSearch, setLiveSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [typeFilter, setTypeFilter] = useState('All');
+  const [selectedDateKey, setSelectedDateKey] = useState('all');
 
   // CSK Focus state
   const [cskData, setCskData] = useState(null);
@@ -231,14 +716,56 @@ export default function Scorecard() {
   const [cskError, setCskError] = useState('');
   const [cskRoleFilter, setCskRoleFilter] = useState('All');
   const [cskSearch, setCskSearch] = useState('');
-  const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [selectedPlayer, setSelectedPlayerState] = useState(null);
 
   // Full In-App Live Scorecard state
-  const [selectedLiveMatch, setSelectedLiveMatch] = useState(null);
+  const [selectedLiveMatch, setSelectedLiveMatchState] = useState(null);
   const [scorecardData, setScorecardData] = useState(null);
   const [scorecardLoading, setScorecardLoading] = useState(false);
   const [scorecardError, setScorecardError] = useState('');
   const [activeInningsTab, setActiveInningsTab] = useState(0);
+
+  const openPlayerModal = useCallback((player) => {
+    setSelectedPlayerState(player);
+    internalNavDepthRef.current += 1;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', hubMode);
+      next.set('player', String(player.id));
+      next.delete('match');
+      return next;
+    }, { replace: false });
+  }, [hubMode, setSearchParams]);
+
+  const closePlayerModal = useCallback(() => {
+    setSelectedPlayerState(null);
+    if (internalNavDepthRef.current > 0 && urlPlayerId) {
+      internalNavDepthRef.current -= 1;
+      navigate(-1);
+    } else if (urlPlayerId) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('player');
+        return next;
+      }, { replace: true });
+    }
+  }, [navigate, setSearchParams, urlPlayerId]);
+
+  const closeLiveScorecard = useCallback(() => {
+    setSelectedLiveMatchState(null);
+    setScorecardData(null);
+    setScorecardError('');
+    if (internalNavDepthRef.current > 0 && urlMatchId) {
+      internalNavDepthRef.current -= 1;
+      navigate(-1);
+    } else if (urlMatchId) {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('match');
+        return next;
+      }, { replace: true });
+    }
+  }, [navigate, setSearchParams, urlMatchId]);
 
   const loadLiveFeed = async ({ force = false, source = preferredSource } = {}) => {
     try {
@@ -274,12 +801,12 @@ export default function Scorecard() {
     }
   };
 
-  const openLiveScorecard = async (match) => {
-    setSelectedLiveMatch(match);
+  const loadScorecardPayload = useCallback(async (match) => {
     setActiveInningsTab(0);
     setScorecardError('');
+    setScorecardData(null);
     if (!match?.hasScorecard) {
-      setScorecardData(null);
+      setScorecardLoading(false);
       return;
     }
     try {
@@ -295,7 +822,36 @@ export default function Scorecard() {
     } finally {
       setScorecardLoading(false);
     }
-  };
+  }, []);
+
+  const openLiveScorecard = useCallback((match, { fromModal = false } = {}) => {
+    if (!match) return;
+    lastMatchObjRef.current = match;
+    setSelectedPlayerState(null);
+    setSelectedLiveMatchState(match);
+
+    if (fromModal) {
+      // Replace the popup history entry so Back returns directly to the CSK player list (not a ghost popup or home page)
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', hubMode);
+        next.delete('player');
+        next.set('match', String(match.id));
+        return next;
+      }, { replace: true });
+    } else {
+      internalNavDepthRef.current += 1;
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', hubMode);
+        next.delete('player');
+        next.set('match', String(match.id));
+        return next;
+      }, { replace: false });
+    }
+
+    loadScorecardPayload(match);
+  }, [hubMode, loadScorecardPayload, setSearchParams]);
 
   const refreshSelectedScorecard = async () => {
     if (!selectedLiveMatch?.hasScorecard) return;
@@ -316,7 +872,7 @@ export default function Scorecard() {
     loadCsk(false);
     const t = setInterval(() => {
       loadLiveFeed({ force: false });
-    }, 30000);
+    }, 10000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -325,39 +881,83 @@ export default function Scorecard() {
     if (!selectedLiveMatch?.hasScorecard || !selectedLiveMatch?.isLive) return undefined;
     const t = setInterval(() => {
       refreshSelectedScorecard();
-    }, 20000);
+    }, 8000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLiveMatch?.id, selectedLiveMatch?.isLive]);
+
+  // Background silent refresh once CSK domestic form finishes warming on server
+  useEffect(() => {
+    if (cskData?.enrichmentStatus !== 'warming') return undefined;
+    let attempts = 0;
+    const poll = setInterval(async () => {
+      attempts += 1;
+      try {
+        const next = await getCskFocus(false);
+        setCskData(next);
+        if (next?.enrichmentStatus === 'ready' || attempts >= 8) {
+          clearInterval(poll);
+        }
+      } catch (_) {
+        if (attempts >= 8) clearInterval(poll);
+      }
+    }, 8000);
+    return () => clearInterval(poll);
+  }, [cskData?.enrichmentStatus]);
+
+  // Sync URL ?player= and ?match= with React state when user presses mobile/browser Back or Forward
+  useEffect(() => {
+    if (!urlPlayerId) {
+      setSelectedPlayerState(null);
+    } else if (cskData?.players?.length) {
+      const found = cskData.players.find((p) => String(p.id) === String(urlPlayerId));
+      if (found) setSelectedPlayerState(found);
+    }
+  }, [urlPlayerId, cskData?.players]);
+
+  useEffect(() => {
+    if (!urlMatchId) {
+      setSelectedLiveMatchState(null);
+      setScorecardData(null);
+      setScorecardError('');
+      return;
+    }
+    if (selectedLiveMatch && String(selectedLiveMatch.id) === String(urlMatchId)) {
+      return;
+    }
+    const cachedObj = lastMatchObjRef.current && String(lastMatchObjRef.current.id) === String(urlMatchId)
+      ? lastMatchObjRef.current
+      : liveFeed.matches.find((m) => String(m.id) === String(urlMatchId)) ||
+        (cskData?.form || []).find((m) => String(m.id) === String(urlMatchId)) ||
+        (cskData?.upcoming || []).find((m) => String(m.id) === String(urlMatchId));
+    const targetMatch = cachedObj || {
+      id: urlMatchId,
+      hasScorecard: true,
+      provider: 'cricbuzz',
+      seriesName: 'Match Scorecard',
+      teamA: { name: 'Team A', innings: [] },
+      teamB: { name: 'Team B', innings: [] },
+      status: 'Loading scorecard...'
+    };
+    setSelectedLiveMatchState(targetMatch);
+    loadScorecardPayload(targetMatch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlMatchId, liveFeed.matches, cskData?.form, cskData?.upcoming]);
 
   useEffect(() => {
     if (!selectedPlayer) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Push a history entry so mobile Back closes the popup instead of leaving the page
-    const pushed = { scPlayerModal: true };
-    window.history.pushState(pushed, '');
-    let closedByPop = false;
-
-    const onPopState = () => {
-      closedByPop = true;
-      setSelectedPlayer(null);
-    };
     const onKey = (e) => {
-      if (e.key === 'Escape') setSelectedPlayer(null);
+      if (e.key === 'Escape') closePlayerModal();
     };
-    window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('popstate', onPopState);
       window.removeEventListener('keydown', onKey);
-      if (!closedByPop && window.history.state?.scPlayerModal) {
-        window.history.back();
-      }
     };
-  }, [selectedPlayer]);
+  }, [selectedPlayer, closePlayerModal]);
 
   const cskPlayersByMatchId = useMemo(() => {
     const map = new Map();
@@ -371,14 +971,15 @@ export default function Scorecard() {
     return map;
   }, [cskData?.players]);
 
-  const filteredLiveMatches = useMemo(() => {
+  const baseFilteredLiveMatches = useMemo(() => {
     const q = liveSearch.trim().toLowerCase();
-    return liveFeed.matches.filter((m) => {
-      if (categoryFilter === 'Live' && !m.isLive) return false;
+    const filtered = liveFeed.matches.filter((m) => {
+      if (categoryFilter === 'Live' && !m.isLive && m.stateKind !== 'live') return false;
+      if (categoryFilter === 'Upcoming' && m.stateKind !== 'upcoming') return false;
+      if (categoryFilter === 'Past' && m.stateKind !== 'completed') return false;
       if (
-        categoryFilter !== 'All' &&
-        categoryFilter !== 'Live' &&
-        String(m.category || '').toLowerCase() !== categoryFilter.toLowerCase()
+        typeFilter !== 'All' &&
+        String(m.category || '').toLowerCase() !== typeFilter.toLowerCase()
       ) {
         return false;
       }
@@ -393,7 +994,106 @@ export default function Scorecard() {
         (m.status || '').toLowerCase().includes(q)
       );
     });
-  }, [liveFeed.matches, liveSearch, categoryFilter]);
+    return sortMatchesByDate(filtered, categoryFilter);
+  }, [liveFeed.matches, liveSearch, categoryFilter, typeFilter]);
+
+  const dateInputRef = useRef(null);
+
+  const dateCountMap = useMemo(() => {
+    const counts = new Map();
+    for (const m of baseFilteredLiveMatches) {
+      const k = getIstDateKey(m.startTime);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    return counts;
+  }, [baseFilteredLiveMatches]);
+
+  const openCustomDatePicker = useCallback(() => {
+    const el = dateInputRef.current;
+    if (!el) return;
+    if (typeof el.showPicker === 'function') {
+      try {
+        el.showPicker();
+        return;
+      } catch (_) {}
+    }
+    el.focus();
+    el.click();
+  }, []);
+
+  const filteredLiveMatches = useMemo(() => {
+    if (selectedDateKey === 'all') return baseFilteredLiveMatches;
+    return baseFilteredLiveMatches.filter((m) => getIstDateKey(m.startTime) === selectedDateKey);
+  }, [baseFilteredLiveMatches, selectedDateKey]);
+
+  const upcomingCount = useMemo(
+    () => liveFeed.matches.filter((m) => m.stateKind === 'upcoming').length,
+    [liveFeed.matches]
+  );
+  const pastCount = useMemo(
+    () => liveFeed.matches.filter((m) => m.stateKind === 'completed').length,
+    [liveFeed.matches]
+  );
+
+  // Reset visible batch when filter/search/date changes
+  useEffect(() => {
+    setVisibleMatchCount(MATCHES_BATCH_SIZE);
+  }, [categoryFilter, typeFilter, liveSearch, selectedDateKey, hubMode]);
+
+  useEffect(() => {
+    setVisiblePlayerCount(PLAYERS_BATCH_SIZE);
+  }, [cskRoleFilter, cskSearch, hubMode]);
+
+  // Background scroll-based progressive loading via IntersectionObserver
+  useEffect(() => {
+    if (hubMode !== 'world' || selectedLiveMatch) return undefined;
+    const node = matchSentinelRef.current;
+    if (!node || visibleMatchCount >= filteredLiveMatches.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleMatchCount((prev) => Math.min(prev + MATCHES_BATCH_SIZE, filteredLiveMatches.length));
+        }
+      },
+      { rootMargin: '420px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hubMode, selectedLiveMatch, visibleMatchCount, filteredLiveMatches.length]);
+
+  const visibleLiveMatches = useMemo(
+    () => filteredLiveMatches.slice(0, visibleMatchCount),
+    [filteredLiveMatches, visibleMatchCount]
+  );
+
+  // Group visible matches by Date -> Series (Google ICC Matches List style)
+  const groupedVisibleMatches = useMemo(() => {
+    const dateMap = new Map();
+    for (const m of visibleLiveMatches) {
+      const dKey = getIstDateKey(m.startTime);
+      if (!dateMap.has(dKey)) {
+        dateMap.set(dKey, {
+          dateKey: dKey,
+          dateLabel: formatDateHeader(dKey),
+          total: 0,
+          seriesMap: new Map()
+        });
+      }
+      const dGroup = dateMap.get(dKey);
+      dGroup.total += 1;
+      const sKey = (m.seriesName || 'Other Matches').trim();
+      if (!dGroup.seriesMap.has(sKey)) {
+        dGroup.seriesMap.set(sKey, { seriesName: sKey, matches: [] });
+      }
+      dGroup.seriesMap.get(sKey).matches.push(m);
+    }
+    return Array.from(dateMap.values()).map((dg) => ({
+      dateKey: dg.dateKey,
+      dateLabel: dg.dateLabel,
+      total: dg.total,
+      seriesGroups: Array.from(dg.seriesMap.values())
+    }));
+  }, [visibleLiveMatches]);
 
   const liveCount = useMemo(
     () => liveFeed.matches.filter((m) => m.isLive).length,
@@ -416,6 +1116,27 @@ export default function Scorecard() {
     });
   }, [cskData?.players, cskRoleFilter, cskSearch]);
 
+  useEffect(() => {
+    if (hubMode !== 'csk' || selectedLiveMatch) return undefined;
+    const node = playerSentinelRef.current;
+    if (!node || visiblePlayerCount >= filteredCskPlayers.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisiblePlayerCount((prev) => Math.min(prev + PLAYERS_BATCH_SIZE, filteredCskPlayers.length));
+        }
+      },
+      { rootMargin: '420px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hubMode, selectedLiveMatch, visiblePlayerCount, filteredCskPlayers.length]);
+
+  const visibleCskPlayers = useMemo(
+    () => filteredCskPlayers.slice(0, visiblePlayerCount),
+    [filteredCskPlayers, visiblePlayerCount]
+  );
+
   // ─── FULL IN-APP SCORECARD DETAIL VIEW ────────────────────────────
   if (selectedLiveMatch) {
     const inningsList = scorecardData?.innings || [];
@@ -424,16 +1145,12 @@ export default function Scorecard() {
 
     return (
       <div className="page">
-        <div className="sc-theme">
+        <div className="sc-theme sc-fade-in">
           <div className="sc-detail-topbar">
             <button
               type="button"
               className="sc-btn sc-btn--outline"
-              onClick={() => {
-                setSelectedLiveMatch(null);
-                setScorecardData(null);
-                setScorecardError('');
-              }}
+              onClick={closeLiveScorecard}
             >
               <ArrowLeft size={15} /> Back
             </button>
@@ -461,6 +1178,16 @@ export default function Scorecard() {
             </div>
           </div>
 
+          {scorecardLoading ? (
+            <div className="sc-loading-gate">
+              <Skeleton height={150} />
+              <Skeleton height={44} />
+              <Skeleton height={240} />
+              <Skeleton height={180} />
+              <span className="sc-loading-note">Loading complete scorecard…</span>
+            </div>
+          ) : (
+            <div className="sc-fade-in sc-detail-stack">
           <section className="sc-detail-hero">
             <div className="sc-detail-meta">
               {selectedLiveMatch.isLive && (
@@ -517,12 +1244,7 @@ export default function Scorecard() {
             </div>
           </section>
 
-          {scorecardLoading ? (
-            <div className="stack">
-              <Skeleton height={240} />
-              <Skeleton height={180} />
-            </div>
-          ) : scorecardError ? (
+          {scorecardError ? (
             <div className="sc-empty">
               <strong>{scorecardError}</strong>
               {selectedLiveMatch.link && (
@@ -672,6 +1394,8 @@ export default function Scorecard() {
               <p>This match is from a backup feed or hasn&apos;t begun innings play yet.</p>
             </div>
           )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -780,17 +1504,84 @@ export default function Scorecard() {
               )}
             </div>
 
-            <div className="sc-chips">
-              {CATEGORY_FILTERS.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`sc-chip ${categoryFilter === cat ? 'is-active' : ''}`}
-                  onClick={() => setCategoryFilter(cat)}
+            {/* Unified Single-Line Filter Bar: Status | Category | Date */}
+            <div className="sc-filter-bar" role="toolbar" aria-label="Filter matches">
+              <div className="sc-filter-group">
+                {STATUS_FILTERS.map((st) => {
+                  const count =
+                    st === 'All' ? liveFeed.matches.length
+                    : st === 'Live' ? liveCount
+                    : st === 'Upcoming' ? upcomingCount
+                    : pastCount;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`sc-chip ${categoryFilter === st ? 'is-active' : ''}`}
+                      onClick={() => setCategoryFilter(st)}
+                    >
+                      {st}
+                      {!liveLoading ? ` (${count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="sc-filter-sep" aria-hidden="true" />
+
+              <div className="sc-filter-controls">
+                <select
+                  className={`sc-filter-select ${typeFilter !== 'All' ? 'is-active' : ''}`}
+                  aria-label="Filter by match category"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
                 >
-                  {cat}
-                </button>
-              ))}
+                  {TYPE_FILTERS.map((t) => (
+                    <option key={t} value={t}>
+                      {t === 'All' ? 'All types' : t}
+                    </option>
+                  ))}
+                </select>
+
+                <div className={`sc-date-picker-pill ${selectedDateKey !== 'all' ? 'is-active' : ''}`}>
+                  <button
+                    type="button"
+                    className="sc-date-picker-trigger"
+                    onClick={openCustomDatePicker}
+                  >
+                    <CalendarDays size={13} />
+                    <span>
+                      {selectedDateKey !== 'all' ? formatShortDatePill(selectedDateKey) : 'Date'}
+                    </span>
+                    {selectedDateKey !== 'all' && (
+                      <span className="sc-date-pill__count">
+                        {dateCountMap.get(selectedDateKey) || 0}
+                      </span>
+                    )}
+                  </button>
+                  {selectedDateKey !== 'all' && (
+                    <button
+                      type="button"
+                      className="sc-date-picker-clear"
+                      aria-label="Clear selected date"
+                      onClick={() => setSelectedDateKey('all')}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                  <input
+                    ref={dateInputRef}
+                    type="date"
+                    className="sc-date-native-input"
+                    aria-label="Select custom date"
+                    value={selectedDateKey !== 'all' ? selectedDateKey : ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedDateKey(val || 'all');
+                    }}
+                  />
+                </div>
+              </div>
             </div>
 
             {liveError ? (
@@ -809,110 +1600,67 @@ export default function Scorecard() {
             ) : filteredLiveMatches.length === 0 ? (
               <div className="sc-empty">
                 <Radio size={28} />
-                <strong>No matches found</strong>
-                <p>Try clearing your search or switching category filter.</p>
+                <strong>
+                  {selectedDateKey !== 'all'
+                    ? `No matches found on ${formatShortDatePill(selectedDateKey)}`
+                    : 'No matches found'}
+                </strong>
+                <p>
+                  {selectedDateKey !== 'all'
+                    ? 'Try picking another date or clear the date filter.'
+                    : 'Try clearing your search or switching filters.'}
+                </p>
+                {selectedDateKey !== 'all' && (
+                  <button
+                    type="button"
+                    className="sc-btn sc-btn--outline"
+                    onClick={() => setSelectedDateKey('all')}
+                  >
+                    Show all dates
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="sc-grid">
-                {filteredLiveMatches.map((m) => (
-                  <article
-                    key={`${m.provider}-${m.id}`}
-                    className={`sc-card sc-card--${m.stateKind || 'upcoming'}`}
-                    onClick={() => openLiveScorecard(m)}
-                  >
-                    <div className="sc-card__header">
-                      <span className="sc-series">
-                        {m.seriesName}
-                        {m.matchDesc ? ` • ${m.matchDesc}` : ''}
+              <div className="sc-fade-in sc-grouped-feed">
+                {groupedVisibleMatches.map((dg) => (
+                  <section key={dg.dateKey} className="sc-date-group">
+                    <div className="sc-date-header">
+                      <span className="sc-date-header__label">
+                        <CalendarDays size={13} /> {dg.dateLabel}
                       </span>
-                      <div className="sc-badges">
-                        {cskPlayersByMatchId.has(String(m.id)) && (
-                          <span
-                            className="sc-csk-mini-tag"
-                            title={`CSK: ${cskPlayersByMatchId.get(String(m.id)).join(', ')}`}
-                          >
-                            CSK
-                          </span>
-                        )}
-                        {m.matchFormat && <span className={fmtClass(m.matchFormat)}>{m.matchFormat}</span>}
-                        {m.isLive ? (
-                          <span className="sc-live-tag">
-                            <span className="sc-dot sc-dot--live" /> Live
-                          </span>
-                        ) : (
-                          <span className="sc-state-tag">{m.state || m.stateKind}</span>
-                        )}
-                      </div>
+                      <span className="sc-date-header__count">
+                        {dg.total} {dg.total === 1 ? 'match' : 'matches'}
+                      </span>
                     </div>
 
-                    <div className="sc-card__body">
-                      <div className="sc-team-row">
-                        <div className="sc-team-left">
-                          <TeamBadge name={m.teamA?.name} shortName={m.teamA?.shortName || 'T1'} />
-                          <span className="sc-team-name">
-                            {m.teamA?.name}
-                            {m.teamA?.batting && <span className="sc-bat-dot" />}
-                          </span>
-                        </div>
-                        <div className="sc-team-score">
-                          {m.teamA?.innings?.length ? (
-                            m.teamA.innings.map((inn, i) => (
-                              <span key={i} style={{ marginLeft: i ? 8 : 0 }}>
-                                <span className="sc-score-main">{inn.display}</span>
-                                {inn.oversText && <span className="sc-score-overs">({inn.oversText})</span>}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="sc-score-main" style={{ color: 'var(--sc-muted)' }}>
-                              {m.teamA?.score || '—'}
-                            </span>
+                    {dg.seriesGroups.map((sg) => (
+                      <div key={`${dg.dateKey}-${sg.seriesName}`} className="sc-series-group">
+                        <div className="sc-series-banner">
+                          <span className="sc-series-banner__title">{sg.seriesName}</span>
+                          {sg.matches.length > 1 && (
+                            <span className="sc-series-banner__count">{sg.matches.length}</span>
                           )}
                         </div>
-                      </div>
-
-                      {m.teamB?.name && (
-                        <div className="sc-team-row">
-                          <div className="sc-team-left">
-                            <TeamBadge name={m.teamB?.name} shortName={m.teamB?.shortName || 'T2'} alt />
-                            <span className="sc-team-name">
-                              {m.teamB?.name}
-                              {m.teamB?.batting && <span className="sc-bat-dot" />}
-                            </span>
-                          </div>
-                          <div className="sc-team-score">
-                            {m.teamB?.innings?.length ? (
-                              m.teamB.innings.map((inn, i) => (
-                                <span key={i} style={{ marginLeft: i ? 8 : 0 }}>
-                                  <span className="sc-score-main">{inn.display}</span>
-                                  {inn.oversText && <span className="sc-score-overs">({inn.oversText})</span>}
-                                </span>
-                              ))
-                            ) : (
-                              <span className="sc-score-overs">{m.teamB?.score || 'Yet to bat'}</span>
-                            )}
-                          </div>
+                        <div className={sg.matches.length > 1 ? 'sc-series-carousel' : 'sc-series-single'}>
+                          {sg.matches.map((m) => (
+                            <LiveMatchCard
+                              key={`${m.provider}-${m.id}`}
+                              match={m}
+                              cskNames={cskPlayersByMatchId.get(String(m.id))}
+                              onOpen={openLiveScorecard}
+                              hideSeries
+                            />
+                          ))}
                         </div>
-                      )}
-
-                      <div
-                        className={`sc-status-line ${
-                          m.isLive ? 'sc-status-line--live' : m.stateKind === 'completed' ? 'sc-status-line--done' : ''
-                        }`}
-                      >
-                        {m.status}
                       </div>
-                    </div>
-
-                    <div className="sc-card__footer">
-                      <span className="sc-venue">
-                        <MapPin size={12} /> {m.venue || m.source}
-                      </span>
-                      <span className="sc-view-link">
-                        {m.hasScorecard ? 'Scorecard' : 'Details'} <ChevronRight size={14} />
-                      </span>
-                    </div>
-                  </article>
+                    ))}
+                  </section>
                 ))}
+                {visibleMatchCount < filteredLiveMatches.length && (
+                  <div ref={matchSentinelRef} className="sc-scroll-sentinel">
+                    Loading more matches ({visibleMatchCount}/{filteredLiveMatches.length})…
+                  </div>
+                )}
               </div>
             )}
           </>
@@ -960,179 +1708,29 @@ export default function Scorecard() {
               </div>
             </div>
 
-            {/* Horizontal CSK Player Row Cards */}
-            <div className="sc-prow-list">
-              {filteredCskPlayers.map((pl) => {
-                const ipl = pl.iplStats || {};
-                const hasBat = pl.recentBatting?.length > 0;
-                const hasBowl = pl.recentBowling?.length > 0;
-                return (
-                  <article
-                    key={`pcard-${pl.id}`}
-                    className={`sc-prow ${pl.isPlayingNow ? 'sc-prow--live' : ''}`}
-                    onClick={() => setSelectedPlayer(pl)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelectedPlayer(pl);
-                      }
-                    }}
-                  >
-                    <PlayerCartoonAvatar
-                      name={pl.name}
-                      photoUrl={pl.photoUrl}
-                      isLive={pl.isPlayingNow}
-                    />
+            {cskData?.enrichmentStatus === 'warming' && (
+              <div className="sc-warming-pill">
+                <RefreshCw size={12} className="sc-spin" /> Syncing latest domestic &amp; league form in background…
+              </div>
+            )}
 
-                    <div className="sc-prow__info">
-                      <div className="sc-prow__title-line">
-                        <h3 className="sc-prow__name">
-                          {pl.name}
-                          {pl.profileUrl && (
-                            <a
-                              href={pl.profileUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Open full Cricbuzz profile"
-                              style={{ color: 'var(--sc-muted)', display: 'inline-flex' }}
-                            >
-                              <ExternalLink size={12} />
-                            </a>
-                          )}
-                        </h3>
-                        <span className={`sc-csk-role sc-csk-role--${pl.role}`}>
-                          {roleLabel(pl.role)}
-                        </span>
-                        {pl.tag && (
-                          <span className="sc-state-tag" style={{ background: pl.tag === 'Captain' ? '#fef08a' : pl.tag.startsWith('Auction') || pl.tag.startsWith('Traded') ? '#e0f2fe' : '#f1f5f9', color: pl.tag === 'Captain' ? '#854d0e' : pl.tag.startsWith('Auction') || pl.tag.startsWith('Traded') ? '#075985' : '#475569' }}>
-                            {pl.tag}
-                          </span>
-                        )}
-                        {pl.isPlayingNow && (
-                          <span className="sc-live-tag sc-live-tag--sm">
-                            <span className="sc-dot sc-dot--live" /> LIVE
-                          </span>
-                        )}
-                      </div>
-
-                      {pl.isPlayingNow && pl.liveMatch && (
-                        <div
-                          className="sc-prow__live-strip"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openLiveScorecard(pl.liveMatch);
-                          }}
-                        >
-                          <strong style={{ color: '#991b1b' }}>
-                            {pl.liveMatch.bat ? pl.liveMatch.bat : ''}
-                            {pl.liveMatch.bat && pl.liveMatch.bowl ? ' • ' : ''}
-                            {pl.liveMatch.bowl ? pl.liveMatch.bowl : ''}
-                            {!pl.liveMatch.bat && !pl.liveMatch.bowl ? (pl.liveMatch.yetToBat ? 'Yet to bat' : 'In XI') : ''}
-                          </strong>
-                          <span className="sc-prow__live-vs">
-                            {pl.liveMatch.teamA?.shortName} vs {pl.liveMatch.teamB?.shortName}
-                          </span>
-                          <span className="sc-prow__live-series">{pl.liveMatch.seriesName}</span>
-                          <ChevronRight size={13} />
-                        </div>
-                      )}
-
-                      {pl.iplStats && (
-                        <div className="sc-prow__ipl">
-                          <span>IPL M: <strong>{ipl.matches}</strong></span>
-                          <span>Runs: <strong>{ipl.runs}</strong></span>
-                          <span>Avg: <strong>{ipl.avg}</strong></span>
-                          <span>SR: <strong>{ipl.sr}</strong></span>
-                          {Number(ipl.wickets) > 0 && (
-                            <span>Wkts: <strong>{ipl.wickets}</strong></span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="sc-prow__form">
-                      <div className={`sc-mini-grid ${hasBat && hasBowl ? 'sc-mini-grid--2' : ''}`}>
-                        {hasBat && (
-                          <div className="sc-mini-form">
-                            <div className="sc-mini-form__head">Recent Batting</div>
-                            <div className="sc-mini-form__rows">
-                              {pl.recentBatting.slice(0, 3).map((rb, idx) => (
-                                <button
-                                  key={`rb-${pl.id}-${idx}`}
-                                  type="button"
-                                  className="sc-mini-row"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (!rb.matchId) return;
-                                    openLiveScorecard({
-                                      id: rb.matchId,
-                                      hasScorecard: true,
-                                      provider: 'cricbuzz',
-                                      seriesName: `${rb.format} vs ${rb.opponent}`,
-                                      matchFormat: rb.format,
-                                      teamA: { name: pl.name, innings: [] },
-                                      teamB: { name: rb.opponent, innings: [] },
-                                      status: rb.date,
-                                      link: rb.link
-                                    });
-                                  }}
-                                >
-                                  <span className="sc-mini-row__score">{rb.score}</span>
-                                  <span className="sc-mini-row__opp">vs {rb.opponent}</span>
-                                  <span className="sc-mini-row__fmt">{rb.format}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {hasBowl && (
-                          <div className="sc-mini-form sc-mini-form--bowl">
-                            <div className="sc-mini-form__head">Recent Bowling</div>
-                            <div className="sc-mini-form__rows">
-                              {pl.recentBowling.slice(0, 3).map((rw, idx) => (
-                                <button
-                                  key={`rw-${pl.id}-${idx}`}
-                                  type="button"
-                                  className="sc-mini-row"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (!rw.matchId) return;
-                                    openLiveScorecard({
-                                      id: rw.matchId,
-                                      hasScorecard: true,
-                                      provider: 'cricbuzz',
-                                      seriesName: `${rw.format} vs ${rw.opponent}`,
-                                      matchFormat: rw.format,
-                                      teamA: { name: pl.name, innings: [] },
-                                      teamB: { name: rw.opponent, innings: [] },
-                                      status: rw.date,
-                                      link: rw.link
-                                    });
-                                  }}
-                                >
-                                  <span className="sc-mini-row__score sc-mini-row__score--bowl">{rw.figure}</span>
-                                  <span className="sc-mini-row__opp">vs {rw.opponent}</span>
-                                  <span className="sc-mini-row__fmt">{rw.format}</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {!hasBat && !hasBowl && !pl.isPlayingNow && (
-                        <span style={{ fontSize: 12, color: 'var(--sc-muted)' }}>
-                          No recent scores listed yet.
-                        </span>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+            {/* Horizontal CSK Player Row Cards (scroll-based progressive loading) */}
+            <div className="sc-prow-list sc-fade-in">
+              {visibleCskPlayers.map((pl) => (
+                <CskPlayerRow
+                  key={`pcard-${pl.id}`}
+                  player={pl}
+                  onSelect={openPlayerModal}
+                  onOpenMatch={openLiveScorecard}
+                />
+              ))}
             </div>
+
+            {visiblePlayerCount < filteredCskPlayers.length && (
+              <div ref={playerSentinelRef} className="sc-scroll-sentinel">
+                Loading more CSK players ({visiblePlayerCount}/{filteredCskPlayers.length})…
+              </div>
+            )}
 
             {filteredCskPlayers.length === 0 && (
               <div className="sc-empty">
@@ -1273,7 +1871,7 @@ export default function Scorecard() {
         return createPortal(
           <div
             className="sc-modal-backdrop"
-            onClick={() => setSelectedPlayer(null)}
+            onClick={closePlayerModal}
             role="dialog"
             aria-modal="true"
             aria-label={`${pl.name} details`}
@@ -1318,7 +1916,7 @@ export default function Scorecard() {
                 <button
                   type="button"
                   className="sc-modal__close"
-                  onClick={() => setSelectedPlayer(null)}
+                  onClick={closePlayerModal}
                   aria-label="Close"
                 >
                   <X size={18} />
@@ -1330,11 +1928,7 @@ export default function Scorecard() {
                   <div
                     className="sc-prow__live-strip"
                     style={{ width: '100%', justifyContent: 'space-between', padding: '9px 12px' }}
-                    onClick={() => {
-                      const lm = pl.liveMatch;
-                      setSelectedPlayer(null);
-                      openLiveScorecard(lm);
-                    }}
+                    onClick={() => openLiveScorecard(pl.liveMatch, { fromModal: true })}
                   >
                     <span>
                       <strong>
@@ -1408,7 +2002,6 @@ export default function Scorecard() {
                             key={`mb-${idx}`}
                             onClick={() => {
                               if (!rb.matchId) return;
-                              setSelectedPlayer(null);
                               openLiveScorecard({
                                 id: rb.matchId,
                                 hasScorecard: true,
@@ -1419,13 +2012,13 @@ export default function Scorecard() {
                                 teamB: { name: rb.opponent, innings: [] },
                                 status: rb.date,
                                 link: rb.link
-                              });
+                              }, { fromModal: true });
                             }}
                           >
-                            <td><strong style={{ color: '#0b5d3b' }}>{rb.score}</strong></td>
+                            <td><strong style={{ color: '#5eead4' }}>{rb.score}</strong></td>
                             <td>vs {rb.opponent}</td>
                             <td><span className="sc-mini-row__fmt">{rb.format}</span></td>
-                            <td style={{ color: '#64748b' }}>{rb.date}</td>
+                            <td style={{ color: '#a1a1aa' }}>{rb.date}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1451,7 +2044,6 @@ export default function Scorecard() {
                             key={`mw-${idx}`}
                             onClick={() => {
                               if (!rw.matchId) return;
-                              setSelectedPlayer(null);
                               openLiveScorecard({
                                 id: rw.matchId,
                                 hasScorecard: true,
@@ -1462,13 +2054,13 @@ export default function Scorecard() {
                                 teamB: { name: rw.opponent, innings: [] },
                                 status: rw.date,
                                 link: rw.link
-                              });
+                              }, { fromModal: true });
                             }}
                           >
-                            <td><strong style={{ color: '#3730a3' }}>{rw.figure}</strong></td>
+                            <td><strong style={{ color: '#a5b4fc' }}>{rw.figure}</strong></td>
                             <td>vs {rw.opponent}</td>
                             <td><span className="sc-mini-row__fmt">{rw.format}</span></td>
-                            <td style={{ color: '#64748b' }}>{rw.date}</td>
+                            <td style={{ color: '#a1a1aa' }}>{rw.date}</td>
                           </tr>
                         ))}
                       </tbody>

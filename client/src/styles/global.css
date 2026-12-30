@@ -1,29 +1,30 @@
 :root {
-  --bg: #0b1220;
-  --bg-2: #0f172a;
-  --surface: #14213a;
-  --surface-2: #17233d;
-  --surface-3: #1f2c4f;
-  --border: rgba(148, 163, 184, 0.14);
-  --border-strong: rgba(148, 163, 184, 0.24);
-  --text: #f8fafc;
-  --muted: #94a3b8;
-  --accent: #3b82f6;
-  --accent-2: #22d3ee;
-  --accent-3: #7c3aed;
-  --accent-grad: linear-gradient(135deg, #3b82f6 0%, #7c3aed 48%, #22d3ee 100%);
-  --green: #22c55e;
-  --green-bg: rgba(34, 197, 94, 0.14);
+  --bg: #09090b;
+  --bg-2: #0c0c0f;
+  --surface: #121215;
+  --surface-2: #18181b;
+  --surface-3: #222227;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #fafafa;
+  --muted: #a1a1aa;
+  --accent: #14b8a6;
+  --accent-2: #2dd4bf;
+  --accent-3: #0d9488;
+  --accent-grad: linear-gradient(135deg, #0d9488 0%, #14b8a6 55%, #2dd4bf 100%);
+  --green: #10b981;
+  --green-bg: rgba(16, 185, 129, 0.14);
   --red: #ef4444;
   --red-bg: rgba(239, 68, 68, 0.14);
   --amber: #f59e0b;
   --amber-bg: rgba(245, 158, 11, 0.14);
   --radius: 16px;
   --radius-lg: 22px;
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   --nav-h: 64px;
   --topbar-h: 96px;
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 * {
@@ -41,11 +42,12 @@ body,
 body {
   font-family: var(--font);
   background: var(--bg);
-  background-image: radial-gradient(1200px 600px at 80% -10%, rgba(59, 130, 246, 0.12), transparent 60%),
-    radial-gradient(900px 500px at -10% 10%, rgba(124, 58, 237, 0.1), transparent 55%);
+  background-image: radial-gradient(1000px 520px at 78% -12%, rgba(20, 184, 166, 0.08), transparent 60%),
+    radial-gradient(800px 460px at -10% 10%, rgba(20, 184, 166, 0.04), transparent 55%);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
 button {
@@ -66,7 +68,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid rgba(34, 211, 238, 0.75);
+  outline: 2px solid rgba(20, 184, 166, 0.75);
   outline-offset: 2px;
 }
 
@@ -98,7 +100,7 @@ a {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(11, 18, 32, 0.85);
+  background: rgba(9, 9, 11, 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
@@ -6469,115 +6471,9 @@ textarea::placeholder {
   gap: 8px;
 }
 
-/* ─── Seasonal Christmas Snowfall (Auto-expires Jan 4, 2027) ─── */
-.snowfall-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.snowflake {
-  position: absolute;
-  top: -24px;
-  color: #f8fafc;
-  will-change: transform;
-  animation-name: snowfall-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  user-select: none;
-}
-
-.snowflake--dot {
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(226, 232, 240, 0.4) 70%, transparent 100%);
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
-}
-
-.snowflake--glyph {
-  line-height: 1;
-  text-shadow: 0 0 6px rgba(186, 230, 253, 0.6);
-}
-
-@keyframes snowfall-fall {
-  0% {
-    transform: translate3d(0, -10px, 0) rotate(0deg);
-  }
-  50% {
-    transform: translate3d(var(--snow-drift, 18px), 52vh, 0) rotate(180deg);
-  }
-  100% {
-    transform: translate3d(0, 106vh, 0) rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .snowfall-layer {
-    display: none;
-  }
-}
-
-/* ─── Hanging Christmas Snowman Ornament (Auto-expires Jan 4, 2027) ─── */
-.hanging-snowman {
-  pointer-events: none;
-  transform-origin: top center;
-  animation: snowman-sway 4.2s ease-in-out infinite;
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
-  user-select: none;
-  flex-shrink: 0;
-  z-index: 20;
-}
-
 .desktop-nav__brand .brand-name,
 .topbar__brand .brand-name {
   white-space: nowrap;
-}
-
-.hanging-snowman--brand {
-  position: absolute;
-  top: -20px;
-  right: -10px;
-  display: flex;
-  align-items: flex-start;
-}
-
-.hanging-snowman--mobile {
-  position: absolute;
-  top: -10px;
-  left: calc(100% + 10px);
-  display: flex;
-  align-items: flex-start;
-}
-
-.hanging-snowman--mobile svg {
-  width: 28px;
-  height: 46px;
-}
-
-@media (max-width: 390px) {
-  .hanging-snowman--mobile {
-    left: calc(100% + 6px);
-  }
-  .hanging-snowman--mobile svg {
-    width: 24px;
-    height: 40px;
-  }
-}
-
-@keyframes snowman-sway {
-  0%, 100% {
-    transform: rotate(-5.5deg);
-  }
-  50% {
-    transform: rotate(5.5deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hanging-snowman {
-    animation: none;
-  }
 }
 
 /* ─── Sleek Global Custom Scrollbar ────────────────────────────── */
@@ -6660,4 +6556,207 @@ textarea::placeholder {
   .cricket-ball {
     animation: none;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Theme 3: Midnight Fintech (Zinc-Black #09090b • Teal #14b8a6)
+   ═══════════════════════════════════════════════════════════════════ */
+
+h1, h2, h3, .brand-name, .topbar__title, .dash-card__balance, .dash-card__collected-amt {
+  font-family: var(--font-display);
+}
+
+/* Subtle midnight ambient orbs (calm, zero rainbow clutter) */
+.orb--1 {
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.14), transparent 70%) !important;
+}
+.orb--2 {
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.1), transparent 70%) !important;
+}
+.orb--3,
+.orb--4 {
+  background: radial-gradient(circle, rgba(63, 63, 70, 0.12), transparent 70%) !important;
+}
+
+/* Sidebar & Mobile Navigation */
+.desktop-nav {
+  background: rgba(12, 12, 15, 0.94) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
+}
+
+.bottom-nav {
+  background: rgba(9, 9, 11, 0.92) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.brand-logo {
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%) !important;
+  color: #042f2e !important;
+  font-weight: 800;
+  box-shadow: 0 4px 16px rgba(20, 184, 166, 0.25) !important;
+}
+
+.nav-indicator {
+  background: rgba(20, 184, 166, 0.14) !important;
+  border: 1px solid rgba(20, 184, 166, 0.28) !important;
+}
+
+.desktop-nav__item.is-active,
+.bottom-nav__item.is-active {
+  color: #2dd4bf !important;
+}
+
+/* Matte Zinc Cards */
+.card,
+.dash-card-neat {
+  background: #121215 !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 8px 24px rgba(0, 0, 0, 0.32) !important;
+}
+
+/* Signature Dark-Teal Metallic Hero Card (Primary Balance) */
+.dash-hero.dash-card-neat {
+  background: linear-gradient(135deg, #0b3a36 0%, #091f1e 48%, #121215 100%) !important;
+  border: 1px solid rgba(20, 184, 166, 0.3) !important;
+  box-shadow: 0 1px 0 rgba(45, 212, 191, 0.28) inset, 0 16px 40px rgba(0, 0, 0, 0.48) !important;
+}
+
+.dash-card__balance {
+  font-size: 38px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.035em !important;
+  line-height: 1.05 !important;
+  color: #fafafa !important;
+  margin-top: 4px !important;
+}
+
+.dash-hero__stats {
+  background: rgba(0, 0, 0, 0.3) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+}
+
+.dash-hero__stats .dash-stat + .dash-stat {
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  padding-left: 12px;
+}
+
+/* Smooth Modern Progress Bar (targets actual ProgressBar.jsx classes) */
+.progress-track {
+  height: 8px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  overflow: hidden !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.progress-fill {
+  height: 8px !important;
+  background: linear-gradient(90deg, #0d9488 0%, #14b8a6 60%, #2dd4bf 100%) !important;
+  background-image: linear-gradient(90deg, #0d9488 0%, #14b8a6 60%, #2dd4bf 100%) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 0 10px rgba(20, 184, 166, 0.3) !important;
+}
+
+.progress-fill::before,
+.progress-fill::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* Calm Amber Partial Status Pill */
+.dash-status-pill--warn {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  color: #fbbf24 !important;
+}
+
+/* Flush Dark House QR Thumbnail (no awkward white box around dark QR photo) */
+.dash-qr__thumb {
+  width: 58px !important;
+  height: 58px !important;
+  padding: 0 !important;
+  background: #0c0c0f !important;
+  border-radius: 12px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35) !important;
+  transform: none !important;
+  overflow: hidden !important;
+  flex-shrink: 0 !important;
+}
+
+.dash-qr__thumb img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 11px !important;
+  transform: none !important;
+}
+
+/* Refined UPI ID Copy Field */
+.dash-upi-copy-row {
+  background: #18181b !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+}
+
+.dash-card__footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+
+.dash-card__icon-box--blue,
+.dash-card__icon-box--indigo,
+.dash-card__icon-box--purple {
+  background: rgba(20, 184, 166, 0.14) !important;
+  color: #2dd4bf !important;
+  border: 1px solid rgba(20, 184, 166, 0.22) !important;
+}
+
+.dash-card__icon-box--green {
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #34d399 !important;
+}
+
+.dash-card__icon-box--amber {
+  background: rgba(245, 158, 11, 0.14) !important;
+  color: #fbbf24 !important;
+}
+
+/* Primary Buttons & Links */
+.btn--primary,
+.dash-pay-btn {
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%) !important;
+  color: #042f2e !important;
+  font-weight: 700 !important;
+  border: 1px solid rgba(45, 212, 191, 0.35) !important;
+  box-shadow: 0 6px 18px rgba(20, 184, 166, 0.22) !important;
+}
+
+.btn--primary:not(:disabled):hover,
+.dash-pay-btn:hover {
+  filter: brightness(1.06);
+}
+
+.link-btn {
+  color: #2dd4bf !important;
+}
+
+/* Progress Bar */
+.progress__fill,
+.progress-bar__fill {
+  background: linear-gradient(90deg, #0d9488 0%, #2dd4bf 100%) !important;
+}
+
+/* Subtle dark scrollbars */
+* {
+  scrollbar-color: rgba(161, 161, 170, 0.25) transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.25);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 184, 166, 0.55);
 }
