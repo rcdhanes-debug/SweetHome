@@ -3778,3 +3778,52 @@
   border-color: rgba(239, 68, 68, 0.36);
   color: #fca5a5;
 }
+
+/* ─── Single Match Scorecard Detail: Dark Zinc Overrides ───────── */
+.sc-table,
+.sc-table-wrap,
+.sc-fow {
+  background: #121215;
+}
+
+.sc-table tbody tr {
+  background: #121215;
+}
+
+.sc-row-summary td {
+  background: #18181b !important;
+  color: #fafafa !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sc-ytb {
+  background: #18181b !important;
+  color: #d4d4d8 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sc-ytb strong {
+  color: #fafafa;
+}
+
+.sc-fow-pill {
+  background: #18181b !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  color: #d4d4d8 !important;
+}
+
+.sc-fow-pill strong {
+  color: #5eead4 !important;
+}
+
+.sc-dismissal {
+  color: #a1a1aa;
+}
+
+.sc-sheet__title {
+  color: #fafafa;
+}
+
+.sc-sheet__sub {
+  color: #5eead4;
+}
