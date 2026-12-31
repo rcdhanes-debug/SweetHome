@@ -21,6 +21,7 @@ const Members = lazy(() => import('./pages/Members'));
 const Scorecard = lazy(() => import('./pages/Scorecard'));
 
 import UpdateBanner from './components/UpdateBanner';
+import NewYear2027 from './components/NewYear2027';
 
 const INTRO_KEY = 'homehq_intro_seen';
 
@@ -63,6 +64,7 @@ export default function App() {
 
   const app = (
     <ToastProvider>
+      <NewYear2027 />
       <UpdateBanner />
       <AppProvider>
         <AuthProvider>
